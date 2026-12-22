@@ -53,6 +53,7 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 // 실패 처리되고(대부분 이미 try/catch로 감싸져 있어 기존 값 유지로 폴백) 나머지는
 // 계속 진행되게 합니다. (다른 api/*.js에도 동일 로직이 필요해 ../lib로 공유)
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
+const { callClaude, stripJsonFence, MODEL_MAIN, MODEL_LIGHT } = require("../lib/claude");
 
 // vercel.json의 maxDuration(초 단위)과 반드시 일치시켜야 하는 값. 아래 시간 예산
 // 가드가 이 값을 기준으로 "지금 노션 단계를 시작해도 안전한지"를 판단합니다.
@@ -584,35 +585,15 @@ ${formatSourcesBlock(sources)}
 - 핵심 수치와 종목명은 <strong>태그로 감싸서 강조
 - 부연 설명이나 전제 문구 없이, 최종 결과 문자열만 출력하세요 (따옴표나 마크다운 코드블록도 넣지 마세요)`;
 
-  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      // 국내처럼 소스가 여러 곳(divergenceNote 포함)이면 "OO증권은 ~로 보는 반면
-      // XX증권은 ~로 봄"류의 비교 문장까지 더해져서 5줄이어도 600으로는 가끔 중간에
-      // 잘리는 문제가 실제로 있었습니다(예: 마지막 불릿이 "LG그룹(구광모·젠슨황 회동)"
-      // 처럼 결과 없이 끊김). 에러 없이 "성공"으로 잡혀서 눈치채기 어려웠던 버그입니다.
-      max_tokens: 1000,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  }, 15000); // 이 함수는 국내/해외 시황 생성(2단계)의 임계 경로라, 60초 함수 예산에
-  // 여유를 남기려고 다른 Claude 호출(25초)보다 짧게 잡았습니다. 프롬프트가 작아서
+  // max_tokens 1000: 국내처럼 소스가 여러 곳(divergenceNote 포함)이면 "OO증권은 ~로 보는 반면
+  // XX증권은 ~로 봄"류의 비교 문장까지 더해져서 5줄이어도 600으로는 가끔 중간에
+  // 잘리는 문제가 실제로 있었습니다(예: 마지막 불릿이 "LG그룹(구광모·젠슨황 회동)"
+  // 처럼 결과 없이 끊김). 에러 없이 "성공"으로 잡혀서 눈치채기 어려웠던 버그입니다.
+  // 타임아웃 15초: 국내/해외 시황 생성(2단계)의 임계 경로라, 60초 함수 예산에 여유를
+  // 남기려고 다른 Claude 호출(25초)보다 짧게 잡았습니다. 프롬프트가 작아서
   // (텔레그램 원문 몇 개) 정상적으론 몇 초면 끝납니다.
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Anthropic API 오류 (${res.status}): ${text}`);
-  }
-
-  const json = await res.json();
-  const textBlock = (json.content || []).find((c) => c.type === "text");
-  if (!textBlock) throw new Error("Claude 응답에서 텍스트를 찾지 못했습니다.");
-  return textBlock.text.trim();
+  const reply = await callClaude({ prompt, maxTokens: 1000, timeoutMs: 15000, model: MODEL_MAIN });
+  return reply.text;
 }
 
 const US_MARKET_CLOSE_HOUR = 16; // 미국 정규장 마감 4:00pm ET (서머타임 여부와 무관하게 America/New_York 기준 시각으로 판단)
@@ -734,35 +715,13 @@ ${sectorList}
 아래 JSON 배열 형식으로만 출력하세요. 다른 설명, 마크다운 코드블록, 전제 문구 없이 JSON만 출력합니다:
 [{"name":"업종명","reason":"이유"}, ...]`;
 
-  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      // 원문 근거가 풍부한 업종은 최대 45자까지 늘어날 수 있어(예전 15~25자 고정 대비),
-      // 업종 10개(top5+bottom5) 전부 그런 경우까지 감안해 여유를 800→1400으로 올렸습니다.
-      // 예전 max_tokens 부족으로 시황 요약이 중간에 잘리던 사고(summarize())가 재발하지
-      // 않도록 미리 넉넉히 잡습니다.
-      max_tokens: 1400,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  }, 15000); // summarize()와 같은 이유로 임계 경로용 짧은 타임아웃(프롬프트도 업종
-  // 10개 이름·등락률 정도라 작음).
+  // max_tokens 1400: 원문 근거가 풍부한 업종은 최대 45자까지 늘어날 수 있어(예전 15~25자
+  // 고정 대비), 업종 10개(top5+bottom5) 전부 그런 경우까지 감안해 여유를 800→1400으로
+  // 올렸습니다. 타임아웃 15초는 summarize()와 같은 이유(임계 경로, 프롬프트도 업종 10개
+  // 이름·등락률 정도라 작음)입니다.
+  const reply = await callClaude({ prompt, maxTokens: 1400, timeoutMs: 15000, label: "업종 이유", model: MODEL_MAIN });
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Anthropic API 오류 (업종 이유, ${res.status}): ${text}`);
-  }
-
-  const json = await res.json();
-  const textBlock = (json.content || []).find((c) => c.type === "text");
-  if (!textBlock) throw new Error("Claude 응답(업종 이유)에서 텍스트를 찾지 못했습니다.");
-
-  const cleaned = textBlock.text.trim().replace(/^```json\s*|^```\s*|```$/g, "");
+  const cleaned = stripJsonFence(reply.text);
   return JSON.parse(cleaned);
 }
 
@@ -937,24 +896,8 @@ ${listText}
 아래 JSON 배열 형식으로만 출력하세요 (다른 설명, 마크다운 코드블록 없이):
 [{"corpName":"회사명","summary":"한 줄 요약"}, ...]`;
 
-  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      max_tokens: 800,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  }, NOTION_DISCLOSURE_SUMMARY_TIMEOUT_MS);
-  if (!res.ok) throw new Error(`Anthropic API 오류 (공시 요약, ${res.status}): ${await res.text().catch(() => "")}`);
-  const json = await res.json();
-  const textBlock = (json.content || []).find((c) => c.type === "text");
-  if (!textBlock) throw new Error("Claude 응답(공시 요약)에서 텍스트를 찾지 못했습니다.");
-  const cleaned = textBlock.text.trim().replace(/^```json\s*|^```\s*|```$/g, "");
+  const reply = await callClaude({ prompt, maxTokens: 800, timeoutMs: NOTION_DISCLOSURE_SUMMARY_TIMEOUT_MS, label: "공시 요약", model: MODEL_LIGHT });
+  const cleaned = stripJsonFence(reply.text);
   return JSON.parse(cleaned);
 }
 
@@ -1146,29 +1089,11 @@ ${listText("US", usCandidates)}
 아래 JSON 형식으로만 출력하세요 (다른 설명, 마크다운 코드블록 없이):
 {"kr": ["KR-0", "KR-3", ...], "us": ["US-1", ...]}`;
 
-  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      // 후보가 국내만 60개를 넘기도 해서(다른 함수보다 입력이 훨씬 큼) 500으로는
-      // 답변이 중간에 잘려 텍스트 블록 자체를 못 받는 경우가 실제로 있었습니다.
-      max_tokens: 4096,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  }, 25000);
-  if (!res.ok) throw new Error(`Anthropic API 오류 (뉴스 선별, ${res.status}): ${await res.text().catch(() => "")}`);
-  const json = await res.json();
-  const textBlock = (json.content || []).find((c) => c.type === "text");
-  if (!textBlock) {
-    const blockTypes = (json.content || []).map((c) => c.type).join(",");
-    throw new Error(`Claude 응답(뉴스 선별)에서 텍스트를 찾지 못했습니다. stop_reason: ${json.stop_reason} | content 블록 타입: ${blockTypes}`);
-  }
-  const cleaned = textBlock.text.trim().replace(/^```json\s*|^```\s*|```$/g, "");
+  // max_tokens 4096: 후보가 국내만 60개를 넘기도 해서(다른 함수보다 입력이 훨씬 큼) 500으로는
+  // 답변이 중간에 잘려 텍스트 블록 자체를 못 받는 경우가 실제로 있었습니다.
+  // 인덱스만 고르는 작업이라 가벼운 모델(MODEL_LIGHT)로 충분합니다.
+  const reply = await callClaude({ prompt, maxTokens: 4096, timeoutMs: 25000, label: "뉴스 선별", model: MODEL_LIGHT });
+  const cleaned = stripJsonFence(reply.text);
   const picked = JSON.parse(cleaned); // { kr: ["KR-0", ...], us: ["US-1", ...] }
 
   const pickByIndex = (label, list, ids) => (ids || [])
@@ -1266,6 +1191,14 @@ function bullet(text) {
   return { object: "block", type: "bulleted_list_item", bulleted_list_item: { rich_text: [rt(text)] } };
 }
 
+// 한쪽 시장 원문이 없는 날(국내만 휴장 등) 프롬프트 끝에 붙이는 안내. 둘 다 있으면 빈 문자열이라
+// 평소 프롬프트는 예전과 똑같습니다.
+function missingMarketNote(krSources, usSources) {
+  if (krSources.length > 0 && usSources.length > 0) return "";
+  const missing = krSources.length === 0 ? "국내" : "해외";
+  return `\n\n※ 오늘은 ${missing} 시황 원문이 없습니다(휴장일 등). ${missing} 관련 항목은 빈 배열([])로 두고, 있는 원문만으로 작성하세요.`;
+}
+
 // 오늘의 "시장" 문단을 노트 스타일(국내/해외 굵게 리드인 + 서술형)로 생성합니다.
 async function generateMarketSection(krSources, usSources) {
   const prompt = `아래는 오늘 국내·해외 시황을 다루는 증권사 리서치 텔레그램 채널 원문입니다.
@@ -1300,30 +1233,15 @@ ${formatSourcesBlock(usSources)}
 - 국내 정확히 5개, 해외 정확히 5개 불릿 (초과 금지). 각 불릿은 1문장 이내로 (대시보드 5줄 요약과 개수는 같게, 다만 등락 배경·이유는 대시보드보다 한 단계 더 자세히)
 - 원문에 없는 내용은 지어내지 말 것
 - 아래 JSON 형식으로만 출력 (다른 설명, 마크다운 코드블록 금지):
-{"kr": ["불릿1", "불릿2", ...], "us": ["불릿1", "불릿2", ...]}`;
+{"kr": ["불릿1", "불릿2", ...], "us": ["불릿1", "불릿2", ...]}${missingMarketNote(krSources, usSources)}`;
 
-  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      max_tokens: 4096, // 짧게 쓰라는 지시는 프롬프트로, 이 값은 잘림 방지용 여유분입니다
-      messages: [{ role: "user", content: prompt }],
-    }),
-  }, NOTION_MARKET_SECTION_TIMEOUT_MS);
-  if (!res.ok) throw new Error(`Anthropic API 오류 (시장 섹션, ${res.status}): ${await res.text().catch(() => "")}`);
-  const json = await res.json();
-  const textBlock = (json.content || []).find((c) => c.type === "text");
-  if (!textBlock) throw new Error("Claude 응답(시장 섹션)에서 텍스트를 찾지 못했습니다.");
-  const cleaned = textBlock.text.trim().replace(/^```json\s*|^```\s*|```$/g, "");
+  // max_tokens 4096: 짧게 쓰라는 지시는 프롬프트로, 이 값은 잘림 방지용 여유분입니다.
+  const reply = await callClaude({ prompt, maxTokens: 4096, timeoutMs: NOTION_MARKET_SECTION_TIMEOUT_MS, label: "시장 섹션", model: MODEL_MAIN });
+  const cleaned = stripJsonFence(reply.text);
   try {
     return JSON.parse(cleaned); // { kr: [...], us: [...] }
   } catch (err) {
-    throw new Error(`시장 섹션 JSON 파싱 실패: ${err.message} | stop_reason: ${json.stop_reason} | 응답 길이: ${cleaned.length} | 끝부분: ${cleaned.slice(-200)}`);
+    throw new Error(`시장 섹션 JSON 파싱 실패: ${err.message} | stop_reason: ${reply.stopReason} | 응답 길이: ${cleaned.length} | 끝부분: ${cleaned.slice(-200)}`);
   }
 }
 
@@ -1350,26 +1268,10 @@ ${formatSourcesBlock(usSources)}
 - 원문에 없는 내용(팀 내부 판단, 포트폴리오 비중 조절 등)은 절대 지어내지 말 것
 - 원문에서 종목별 뉴스가 없으면 빈 배열([])을 반환
 - 아래 JSON 배열 형식으로만 출력 (다른 설명, 마크다운 코드블록 금지):
-["불릿 텍스트1", "불릿 텍스트2", ...]`;
+["불릿 텍스트1", "불릿 텍스트2", ...]${missingMarketNote(krSources, usSources)}`;
 
-  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      max_tokens: 1000,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  }, NOTION_STOCK_NEWS_TIMEOUT_MS);
-  if (!res.ok) throw new Error(`Anthropic API 오류 (종목 이슈, ${res.status}): ${await res.text().catch(() => "")}`);
-  const json = await res.json();
-  const textBlock = (json.content || []).find((c) => c.type === "text");
-  if (!textBlock) throw new Error("Claude 응답(종목 이슈)에서 텍스트를 찾지 못했습니다.");
-  const cleaned = textBlock.text.trim().replace(/^```json\s*|^```\s*|```$/g, "");
+  const reply = await callClaude({ prompt, maxTokens: 1000, timeoutMs: NOTION_STOCK_NEWS_TIMEOUT_MS, label: "종목 이슈", model: MODEL_MAIN });
+  const cleaned = stripJsonFence(reply.text);
   return JSON.parse(cleaned);
 }
 
@@ -1390,8 +1292,13 @@ function todayKSTCompact() {
 async function postToNotion(krSources, usSources, marketSection, stockNews, disclosureSummaries) {
   const marketSectionFailed = !marketSection;
   const marketFailedBullet = [bullet("(생성 실패로 이 섹션을 건너뛰었습니다 — 대시보드에서 확인해주세요)")];
-  const krBullets = marketSectionFailed ? marketFailedBullet : (marketSection.kr || []).map(bullet);
-  const usBullets = marketSectionFailed ? marketFailedBullet : (marketSection.us || []).map(bullet);
+  // 원문이 없는 시장(국내만 휴장 등)은 생성 결과와 무관하게 안내 한 줄로 둡니다.
+  const marketBullets = (sources, generated, label) => {
+    if (sources.length === 0) return [bullet(`(오늘은 ${label} 시황 원문이 없습니다 — 휴장일 등)`)];
+    return marketSectionFailed ? marketFailedBullet : (generated || []).map(bullet);
+  };
+  const krBullets = marketBullets(krSources, marketSection && marketSection.kr, "국내");
+  const usBullets = marketBullets(usSources, marketSection && marketSection.us, "해외");
 
   // 텔레그램 원문 기반 종목 뉴스에 DART 공시 요약을 더하되, 이미 같은 회사가
   // 텔레그램 쪽에서 언급됐으면 중복으로 추가하지 않습니다. 둘 다 활발한 날엔
@@ -1425,6 +1332,145 @@ async function postToNotion(krSources, usSources, marketSection, stockNews, disc
   ];
 
   await notionInsertBlocks(children);
+}
+
+// ============================================================================
+// 노션 단계 — 중복 방지·휴장일·실패 표시
+// ============================================================================
+// Upstash REST는 명령을 JSON 배열로 POST하면 그대로 실행합니다(SET ... NX EX 같은 옵션용).
+async function redisCommand(args) {
+  const res = await fetchWithTimeout(UPSTASH_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
+    body: JSON.stringify(args),
+  }, 8000);
+  if (!res.ok) throw new Error(`Upstash 명령 실패 (${args[0]}, ${res.status})`);
+  const json = await res.json();
+  if (json.error) throw new Error(`Upstash 명령 오류 (${args[0]}): ${json.error}`);
+  return json.result;
+}
+
+// 같은 날짜 노트가 두 번 올라가지 않게 하는 표시. 크론이 한 번 더 호출되거나(재시도·지연
+// 실행) 수동으로 다시 돌려도, 이 표시가 있으면 Claude 호출 없이 노션 단계를 건너뜁니다
+// (2026-09-04에 같은 날짜가 두 번 올라간 적이 있음). 올리는 중 표시("posting")는 15분 뒤
+// 자동으로 풀려서, 중간에 함수가 강제 종료돼도 다음 실행이 막히지 않습니다.
+const NOTION_POSTED_TTL_SEC = 14 * 24 * 3600;
+const NOTION_POSTING_LOCK_SEC = 15 * 60;
+function notionPostedKey(dateStr) { return `notion:posted:${dateStr}`; }
+
+// 노션 단계가 통째로 건너뛰어지면(시간 부족·노션 오류 등) 예전엔 그날 페이지에 아무것도
+// 남지 않아서, 아침에 노트가 왜 없는지 알 수 없었습니다. 날짜 제목과 한 줄 안내만 짧게
+// 남깁니다(같은 실행 안에서 노션 호출 1번). 다시 실행해서 정상 노트가 올라가면 이 안내는
+// 그 아래에 남으니 지우셔도 됩니다.
+async function postNotionNotice(reason) {
+  await notionInsertBlocks([
+    heading2(todayKSTCompact()),
+    paragraph(`(오늘 자동 시황 정리를 올리지 못했습니다 — ${reason}. 대시보드에서 확인해주세요)`),
+  ]);
+}
+
+function isKstWeekend() {
+  const day = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Seoul" })).getDay();
+  return day === 0 || day === 6;
+}
+
+async function runNotionStage({ krSources, usSources, notableDisclosuresThisWeek, elapsedBeforeNotionMs, force = false }) {
+  if (!(NOTION_API_KEY && NOTION_PAGE_ID && NOTION_ANCHOR_BLOCK_ID)) {
+    return { skipped: true, reason: "NOTION_API_KEY/NOTION_PAGE_ID/NOTION_ANCHOR_BLOCK_ID 미설정" };
+  }
+  // 둘 다 없으면 주말·양쪽 휴장일이라 안내도 남기지 않습니다(매주 토·일 안내가 쌓이지 않게).
+  if (krSources.length === 0 && usSources.length === 0) {
+    return { skipped: true, reason: "국내·해외 시황 원문이 모두 없어 노션 업데이트를 건너뜁니다(주말·휴장일)." };
+  }
+  // 한쪽만 있는 날: 평일이면 국내만 휴장(설·추석 등)이거나 미국만 휴장인 날이라 있는 쪽만으로
+  // 노트를 씁니다. 주말엔 예전처럼 건너뜁니다(주말에 남은 직전 거래일 원문으로 노트가 생기지 않게).
+  if ((krSources.length === 0 || usSources.length === 0) && isKstWeekend()) {
+    return { skipped: true, reason: "주말이라 한쪽 시황 원문만으로는 노트를 쓰지 않습니다." };
+  }
+
+  const today = todayKSTCompact();
+  const postedKey = notionPostedKey(today);
+  let haveLock = false;
+  try {
+    // force(?forceNotion=1, 크론 비밀값 필요): 이미 올렸어도 다시 쓰고 싶을 때(예: 원문이 늦게
+    // 올라와 한쪽만 쓴 날) 중복 방지 표시를 무시하고 진행합니다.
+    if (force) await redisCommand(["DEL", postedKey]);
+    const claimed = await redisCommand(["SET", postedKey, "posting", "NX", "EX", NOTION_POSTING_LOCK_SEC]);
+    if (claimed === null) {
+      return { skipped: true, reason: `오늘(${today}) 노션 노트는 이미 올렸거나 올리는 중이라 건너뜁니다.` };
+    }
+    haveLock = true;
+  } catch (err) {
+    // 표시를 확인하지 못해도 노트가 빠지는 것보단 나으니 예전처럼 진행합니다.
+    console.warn("노션 중복 방지 표시 확인 실패, 확인 없이 진행합니다:", err);
+  }
+  const releaseLock = async () => {
+    if (!haveLock) return;
+    try { await redisCommand(["DEL", postedKey]); } catch (err) { console.warn("노션 중복 방지 표시 해제 실패(15분 뒤 자동 해제):", err); }
+  };
+
+  // 이 시점 이전 단계(시황 생성·업종 조회 등)가 예상보다 오래 걸렸다면, 노션 단계까지
+  // 시작했다가 maxDuration에 걸려 함수가 강제 종료되는 것보다는 이번 실행에서는
+  // 노션 단계만 건너뛰는 게 낫습니다 — 핵심 데이터(payload)는 이미 저장 완료된 상태라
+  // 대시보드에는 영향이 없습니다. 건너뛸 땐 페이지에 한 줄 안내를 남깁니다.
+  if (elapsedBeforeNotionMs + NOTION_STAGE_ESTIMATED_MS > FUNCTION_MAX_DURATION_MS) {
+    console.warn(`노션 단계 건너뜀: 이미 ${elapsedBeforeNotionMs}ms 경과, 예상 소요 ${NOTION_STAGE_ESTIMATED_MS}ms 더하면 maxDuration(${FUNCTION_MAX_DURATION_MS}ms) 초과 위험.`);
+    await releaseLock();
+    let noticePosted = false;
+    try { await postNotionNotice("앞 단계가 오래 걸려 시간이 부족했습니다"); noticePosted = true; } catch (err) { console.warn("노션 안내 문구 작성 실패:", err); }
+    return { skipped: true, noticePosted, reason: `시간 예산 부족으로 건너뜀 (경과 ${elapsedBeforeNotionMs}ms)` };
+  }
+
+  try {
+    // 위에서 이미 가져온 이번 주 공시 중 오늘자만 추려서 재사용합니다(DART 재조회 없음).
+    const todayNotable = notableDisclosuresThisWeek.filter((d) => d.date === today);
+    // 노션 노트에 필요한 Claude 생성 3개(공시 요약·시장 섹션·종목 이슈)는 서로 독립적이라
+    // 동시에 시작합니다. 하나가 실패해도 그 섹션만 안내 문구로 대체하고 나머지는 그대로
+    // 올립니다(2026-08-19 확인 — 가끔 섹션이 빠지더라도 매일 아침 확인하는 게 목적).
+    const [disclosureSummariesOutcome, marketSectionOutcome, stockNewsOutcome] = await Promise.allSettled([
+      generateDisclosureSummaries(todayNotable),
+      generateMarketSection(krSources, usSources),
+      generateStockNewsSection(krSources, usSources),
+    ]);
+    let disclosureSummaries = [];
+    if (disclosureSummariesOutcome.status === "rejected") {
+      console.warn("공시 요약 생성 실패, 이 부분만 건너뜁니다:", disclosureSummariesOutcome.reason);
+    } else {
+      disclosureSummaries = disclosureSummariesOutcome.value;
+    }
+    let marketSection = null;
+    if (marketSectionOutcome.status === "rejected") {
+      console.warn("시장 섹션 생성 실패, 이 부분만 안내 문구로 대체하고 계속 진행합니다:", marketSectionOutcome.reason);
+    } else {
+      marketSection = marketSectionOutcome.value;
+    }
+    let stockNews = null;
+    if (stockNewsOutcome.status === "rejected") {
+      console.warn("종목 이슈 생성 실패, 이 부분만 안내 문구로 대체하고 계속 진행합니다:", stockNewsOutcome.reason);
+    } else {
+      stockNews = stockNewsOutcome.value;
+    }
+    await postToNotion(krSources, usSources, marketSection, stockNews, disclosureSummaries);
+    if (haveLock) {
+      try { await redisCommand(["SET", postedKey, "done", "EX", NOTION_POSTED_TTL_SEC]); } catch (err) { console.warn("노션 작성 완료 표시 저장 실패:", err); }
+    }
+    const failedSections = [
+      marketSectionOutcome.status === "rejected" ? "시장 섹션" : null,
+      stockNewsOutcome.status === "rejected" ? "종목 이슈" : null,
+      disclosureSummariesOutcome.status === "rejected" ? "공시 요약" : null,
+    ].filter(Boolean);
+    const missingMarkets = [krSources.length === 0 ? "국내" : null, usSources.length === 0 ? "해외" : null].filter(Boolean);
+    const result = { ok: true };
+    if (failedSections.length > 0) { result.partial = true; result.failedSections = failedSections; }
+    if (missingMarkets.length > 0) result.missingMarkets = missingMarkets;
+    return result;
+  } catch (err) {
+    console.warn("Notion 업데이트 실패:", err);
+    await releaseLock();
+    let noticePosted = false;
+    try { await postNotionNotice("노션 작성 중 오류가 났습니다"); noticePosted = true; } catch (e) { console.warn("노션 안내 문구 작성도 실패:", e); }
+    return { ok: false, noticePosted, error: String(err) };
+  }
 }
 
 // 대부분의 ?debug*=1 진단 라우트는 비용이 없어서(Claude·Notion 호출 없음) 인증 없이 열어둬도
@@ -1942,66 +1988,12 @@ module.exports = async function handler(req, res) {
       }
     })();
 
-    // 노션 업데이트는 실패해도 대시보드 데이터 저장에는 영향 없도록 별도 try/catch.
-    // 국내·해외 둘 다 오늘 새 원문이 있어야 의미 있는 노트가 되므로, 하나라도 없으면 건너뜁니다.
-    let notionResult = { skipped: true, reason: "NOTION_API_KEY/NOTION_PAGE_ID/NOTION_ANCHOR_BLOCK_ID 미설정" };
-    // 이 시점 이전 단계(시황 생성·업종 조회 등)가 예상보다 오래 걸렸다면, 노션 단계까지
-    // 시작했다가 maxDuration에 걸려 함수가 강제 종료되는 것보다는 이번 실행에서는
-    // 노션 단계만 건너뛰는 게 낫습니다 — 핵심 데이터(payload)는 이미 위에서 저장 완료된
-    // 상태라, 건너뛰어도 대시보드에는 영향이 없습니다. 다음 실행에서 다시 시도됩니다.
-    const elapsedBeforeNotionMs = Date.now() - mainStartedAt;
-    const notionStageWouldOverrun = elapsedBeforeNotionMs + NOTION_STAGE_ESTIMATED_MS > FUNCTION_MAX_DURATION_MS;
-    if (notionStageWouldOverrun) {
-      console.warn(`노션 단계 건너뜀: 이미 ${elapsedBeforeNotionMs}ms 경과, 예상 소요 ${NOTION_STAGE_ESTIMATED_MS}ms 더하면 maxDuration(${FUNCTION_MAX_DURATION_MS}ms) 초과 위험.`);
-      notionResult = { skipped: true, reason: `시간 예산 부족으로 건너뜀 (경과 ${elapsedBeforeNotionMs}ms)` };
-    } else if (NOTION_API_KEY && NOTION_PAGE_ID && NOTION_ANCHOR_BLOCK_ID) {
-      if (krSources.length === 0 || usSources.length === 0) {
-        notionResult = { skipped: true, reason: "국내 또는 해외 시황 원문이 없어 노션 업데이트를 건너뜁니다." };
-      } else {
-        try {
-          // 위에서 이미 가져온 이번 주 공시 중 오늘자만 추려서 재사용합니다(DART 재조회 없음).
-          const todayNotable = notableDisclosuresThisWeek.filter((d) => d.date === todayKSTCompact());
-          // 노션 노트에 필요한 Claude 생성 3개(공시 요약·시장 섹션·종목 이슈)는 서로 독립적이라
-          // 동시에 시작합니다. 예전엔 시장 섹션·종목 이슈 중 하나라도 실패하면 그날 노션
-          // 업데이트를 통째로 취소했는데, "완전한 노트가 아니면 안 올린다"는 원칙은 없고
-          // 오히려 가끔 섹션이 빠지더라도 매일 아침 확인하는 게 목적이라(2026-08-19 확인),
-          // 이제 셋 다 실패해도 그 섹션만 안내 문구로 대체하고 나머지는 그대로 올립니다.
-          const [disclosureSummariesOutcome, marketSectionOutcome, stockNewsOutcome] = await Promise.allSettled([
-            generateDisclosureSummaries(todayNotable),
-            generateMarketSection(krSources, usSources),
-            generateStockNewsSection(krSources, usSources),
-          ]);
-          let disclosureSummaries = [];
-          if (disclosureSummariesOutcome.status === "rejected") {
-            console.warn("공시 요약 생성 실패, 이 부분만 건너뜁니다:", disclosureSummariesOutcome.reason);
-          } else {
-            disclosureSummaries = disclosureSummariesOutcome.value;
-          }
-          let marketSection = null;
-          if (marketSectionOutcome.status === "rejected") {
-            console.warn("시장 섹션 생성 실패, 이 부분만 안내 문구로 대체하고 계속 진행합니다:", marketSectionOutcome.reason);
-          } else {
-            marketSection = marketSectionOutcome.value;
-          }
-          let stockNews = null;
-          if (stockNewsOutcome.status === "rejected") {
-            console.warn("종목 이슈 생성 실패, 이 부분만 안내 문구로 대체하고 계속 진행합니다:", stockNewsOutcome.reason);
-          } else {
-            stockNews = stockNewsOutcome.value;
-          }
-          await postToNotion(krSources, usSources, marketSection, stockNews, disclosureSummaries);
-          const failedSections = [
-            marketSectionOutcome.status === "rejected" ? "시장 섹션" : null,
-            stockNewsOutcome.status === "rejected" ? "종목 이슈" : null,
-            disclosureSummariesOutcome.status === "rejected" ? "공시 요약" : null,
-          ].filter(Boolean);
-          notionResult = failedSections.length > 0 ? { ok: true, partial: true, failedSections } : { ok: true };
-        } catch (err) {
-          console.warn("Notion 업데이트 실패:", err);
-          notionResult = { ok: false, error: String(err) };
-        }
-      }
-    }
+    // 노션 업데이트는 실패해도 대시보드 데이터 저장에는 영향 없도록 별도 함수·try/catch로 분리합니다.
+    const notionResult = await runNotionStage({
+      krSources, usSources, notableDisclosuresThisWeek,
+      elapsedBeforeNotionMs: Date.now() - mainStartedAt,
+      force: !!req.query.forceNotion,
+    });
 
     await sectorReasonsSeedPromise;
     res.status(200).json({ ok: true, notion: notionResult, ...payload });

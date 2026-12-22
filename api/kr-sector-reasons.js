@@ -20,6 +20,7 @@
 // -----------------------------------------------------------------------------
 
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
+const { callClaude, stripJsonFence, MODEL_MAIN } = require("../lib/claude");
 const { fetchLatestPost } = require("../lib/telegramFreshPost");
 
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
@@ -78,24 +79,8 @@ ${sectorList}
 아래 JSON 배열 형식으로만 출력하세요 (다른 설명, 마크다운 코드블록 금지):
 [{"name":"업종명","reason":"이유"}, ...]`;
 
-  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      max_tokens: 1500,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  }, 15000);
-  if (!res.ok) throw new Error(`Anthropic API 오류 (${res.status}): ${await res.text().catch(() => "")}`);
-  const json = await res.json();
-  const textBlock = (json.content || []).find((c) => c.type === "text");
-  if (!textBlock) throw new Error("Claude 응답에서 텍스트를 찾지 못했습니다.");
-  const cleaned = textBlock.text.trim().replace(/^```json\s*|^```\s*|```$/g, "");
+  const reply = await callClaude({ prompt, maxTokens: 1500, timeoutMs: 15000, model: MODEL_MAIN });
+  const cleaned = stripJsonFence(reply.text);
   return JSON.parse(cleaned);
 }
 
