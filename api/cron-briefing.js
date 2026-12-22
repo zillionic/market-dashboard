@@ -1919,6 +1919,29 @@ module.exports = async function handler(req, res) {
 
     await redisSet("briefing:latest", payload);
 
+    // 대시보드의 온디맨드 업종 이유(api/kr-sector-reasons.js)가 쓰는 당일 캐시를, 크론이 방금
+    // 만든(또는 새 원문이 없어 유지한) 국내 업종 이유로 미리 채웁니다. 예전엔 이 캐시가 비어
+    // 있어서, 매일 처음 대시보드를 열 때 크론이 이미 만든 것과 같은 업종 10개의 이유를
+    // Claude로 한 번 더 생성했고(같은 텔레그램 원문 재조회 포함), 새 원문이 없는 주말·월요일
+    // 오전엔 원문을 못 찾아 1분마다 텔레그램 조회 + 실패를 반복했습니다. 이미 캐시에 있는
+    // 업종(오늘 온디맨드로 먼저 만든 것)은 덮어쓰지 않습니다.
+    // 노션 단계의 시간 예산을 잡아먹지 않도록 기다리지 않고 시작해두고, 응답 직전에 합류합니다.
+    const seedReasons = Array.isArray(payload.kr.sectorReasons) ? payload.kr.sectorReasons : [];
+    const sectorReasonsSeedPromise = (async () => {
+      if (seedReasons.length === 0) return;
+      try {
+        const cacheKey = `sector-reasons:${todayKSTCompact()}`;
+        const cache = (await redisGet(cacheKey).catch(() => null)) || {};
+        let added = 0;
+        seedReasons.forEach((r) => {
+          if (r && r.name && r.reason && !cache[r.name]) { cache[r.name] = r.reason; added++; }
+        });
+        if (added > 0) await redisSet(cacheKey, cache);
+      } catch (err) {
+        console.warn("업종 이유 당일 캐시 미리 채우기 실패(대시보드가 필요 시 직접 생성):", err);
+      }
+    })();
+
     // 노션 업데이트는 실패해도 대시보드 데이터 저장에는 영향 없도록 별도 try/catch.
     // 국내·해외 둘 다 오늘 새 원문이 있어야 의미 있는 노트가 되므로, 하나라도 없으면 건너뜁니다.
     let notionResult = { skipped: true, reason: "NOTION_API_KEY/NOTION_PAGE_ID/NOTION_ANCHOR_BLOCK_ID 미설정" };
@@ -1980,6 +2003,7 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    await sectorReasonsSeedPromise;
     res.status(200).json({ ok: true, notion: notionResult, ...payload });
   } catch (err) {
     res.status(500).json({ error: String(err) });
