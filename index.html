@@ -1060,6 +1060,25 @@
     DATA.updatedAt = `국내 ${krLabel} 기준 · 해외 ${usMarketState || "장마감"} 기준 (${nowKST} KST 갱신)`;
   }
 
+  // ---- [하루 1번만 바뀌는 데이터의 재조회 간격] ----
+  // 시황 코멘트·추이 차트·매크로/실적/공시/뉴스 캘린더는 크론이 하루 한 번(07:10 KST)만
+  // 갱신하는 Upstash 값인데, 예전엔 1분 자동 갱신 때마다 6개 API를 전부 다시 불러서 탭을
+  // 열어둔 동안 시간당 서버리스 호출 360번·Upstash 조회 660번이 같은 값을 반복해서 읽었습니다.
+  // 마지막 "성공" 응답을 DAILY_DATA_TTL_MS 동안 재사용합니다. 실패(null)는 캐시하지 않아서
+  // 실패 표시·재시도 동작은 예전과 같습니다. 화면에는 같은 값이 다시 적용되므로 표시 결과도
+  // 같고, 크론이 새 값을 쓴 뒤 최대 10분 안에 반영됩니다.
+  const DAILY_DATA_TTL_MS = 10 * 60 * 1000;
+  const dailyDataCache = {};
+  function withDailyCache(key, fetcher){
+    return async function(){
+      const hit = dailyDataCache[key];
+      if (hit && Date.now() - hit.at < DAILY_DATA_TTL_MS) return hit.value;
+      const value = await fetcher();
+      if (value !== null && value !== undefined) dailyDataCache[key] = { value, at: Date.now() };
+      return value;
+    };
+  }
+
   // ---- [시황 코멘트] 매일 아침 8시 Cron이 미리 만들어둔 요약을 읽어옵니다 ----
   // (이 호출 자체는 Claude를 부르지 않고 Upstash에서 저장된 값만 읽으므로 비용이 들지 않습니다.
   //  실제 생성은 하루 한 번, api/cron-briefing.js에서만 일어납니다.)
@@ -1100,21 +1119,47 @@
   // 반환(무료)하고, 정말 새로 나타난 업종만 그때 Claude로 채워서 캐시에 저장합니다.
   // (DATA.kr.sectorsTop/Bottom이 최종 확정된 뒤에만 의미가 있어서, 다른 것들과 병렬로
   //  안 돌리고 항상 마지막에 따로 호출합니다.)
+  //
+  // 서버 캐시는 "업종 이름별로 그날 한 번 쓰면 바뀌지 않는" 구조라, 이미 받아둔 이유를
+  // 브라우저에도 그날 하루 보관해두고 지금 화면의 업종이 전부 그 안에 있으면 서버를 부르지
+  // 않습니다(예전엔 1분마다 매번 호출). 새 업종이 나타났을 때만 예전처럼 서버에 묻습니다.
+  // 서버 호출이 실패하면 KR_SECTOR_REASONS_RETRY_MS 동안은 다시 부르지 않고 실패 표시만
+  // 유지합니다(새 원문이 없는 날 1분마다 텔레그램 조회·실패가 반복되던 문제).
+  const KR_SECTOR_REASONS_RETRY_MS = 5 * 60 * 1000;
+  let krSectorReasonCache = { date: "", map: {}, failedAt: 0 };
+  function kstDateKey(){
+    return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
+  }
   async function fetchAndApplyKrSectorReasons(){
+    const today = kstDateKey();
+    if (krSectorReasonCache.date !== today) krSectorReasonCache = { date: today, map: {}, failedAt: 0 };
+    const shown = [...DATA.kr.sectorsTop, ...DATA.kr.sectorsBottom];
+    const applyMap = (reasonMap) => shown.forEach(s => { if (reasonMap[s.name]) s.reason = reasonMap[s.name]; });
+
+    if (shown.length > 0 && shown.every(s => krSectorReasonCache.map[s.name])) {
+      applyMap(krSectorReasonCache.map);
+      return true;
+    }
+    if (krSectorReasonCache.failedAt && Date.now() - krSectorReasonCache.failedAt < KR_SECTOR_REASONS_RETRY_MS) {
+      applyMap(krSectorReasonCache.map);
+      return false;
+    }
     try {
-      const currentSectors = [...DATA.kr.sectorsTop, ...DATA.kr.sectorsBottom].map(s => ({ name: s.name, pct: s.pct }));
+      const currentSectors = shown.map(s => ({ name: s.name, pct: s.pct }));
       const res = await fetch(`${KR_SECTOR_REASONS_API}?sectors=${encodeURIComponent(JSON.stringify(currentSectors))}`, { cache: "no-store" });
       if (res.ok) {
         const reasonMap = await res.json();
-        [...DATA.kr.sectorsTop, ...DATA.kr.sectorsBottom].forEach(s => {
-          if (reasonMap[s.name]) s.reason = reasonMap[s.name];
-        });
+        Object.assign(krSectorReasonCache.map, reasonMap);
+        krSectorReasonCache.failedAt = 0;
+        applyMap(reasonMap);
         return true;
       }
       console.warn("kr-sector-reasons API 응답 실패:", res.status);
+      krSectorReasonCache.failedAt = Date.now();
       return false;
     } catch (err) {
       console.warn("업종 이유 온디맨드 보완 실패, 기존 값을 유지합니다:", err);
+      krSectorReasonCache.failedAt = Date.now();
       return false;
     }
   }
@@ -1346,20 +1391,27 @@
     }
   }
 
+  const fetchBriefingCached = withDailyCache("briefing", fetchBriefingRaw);
+  const fetchHistoryCached = withDailyCache("history", fetchHistoryRaw);
+  const fetchMacroCached = withDailyCache("macro", fetchMacroRaw);
+  const fetchEarningsCached = withDailyCache("earnings", fetchEarningsRaw);
+  const fetchDisclosuresCached = withDailyCache("disclosures", fetchDisclosuresRaw);
+  const fetchNewsCached = withDailyCache("news", fetchNewsRaw);
+
   async function fetchLiveData(){
     const results = await Promise.all([
       fetchKrMarketBoth(),
       fetchBreadthRaw(),
       fetchUsIndicesRaw(),
       fetchKrIndicesRaw(),
-      fetchBriefingRaw(),
-      fetchHistoryRaw(),
-      fetchMacroRaw(),
+      fetchBriefingCached(),
+      fetchHistoryCached(),
+      fetchMacroCached(),
       fetchExtraTickersRaw(),
       fetchTreasuryYieldsRaw(),
-      fetchEarningsRaw(),
-      fetchDisclosuresRaw(),
-      fetchNewsRaw(),
+      fetchEarningsCached(),
+      fetchDisclosuresCached(),
+      fetchNewsCached(),
     ]);
     const [krMarketResult, breadthJson, usIndicesJson, krIndicesJson, briefingJson, historyJson, macroJson, extraTickersJson, treasuryYieldsJson, earningsJson, disclosuresJson, newsJson] = results;
     const failedLabels = LIVE_FETCH_LABELS.filter((_, i) => results[i] === null);
