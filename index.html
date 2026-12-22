@@ -63,32 +63,6 @@
   .wrap{ max-width: 1120px; margin: 0 auto; }
   a{ color: inherit; }
 
-  /* ---------- password gate ---------- */
-  #gate{
-    position:fixed; inset:0; background: var(--bg);
-    display:flex; align-items:center; justify-content:center;
-    z-index: 100; flex-direction:column; gap:16px;
-  }
-  #gate .box{
-    background: var(--panel); border:1px solid var(--line);
-    border-radius:10px; padding: 32px 28px; width: 320px; text-align:center;
-  }
-  #gate .eyebrow{ margin-bottom: 10px; }
-  #gate h2{ font-size:17px; margin-bottom:16px; font-weight:700; }
-  #gate input{
-    width:100%; padding:10px 12px; border-radius:6px; border:1px solid var(--line);
-    background: var(--panel-2); color:var(--ink); font-family:'Pretendard';
-    font-size:14px; margin-bottom:10px;
-  }
-  #gate button{
-    width:100%; padding:10px; border-radius:6px; border:none;
-    background: var(--gold); color:#141414; font-weight:700; font-size:14px; cursor:pointer;
-  }
-  #gate .err{ color: var(--kr-down); font-size:12.5px; min-height:16px; }
-  #gate .hint{ color: var(--ink-faint); font-size:11.5px; margin-top:4px; }
-  body.locked #app{ display:none; }
-  body.unlocked #gate{ display:none; }
-
   /* ---------- masthead ---------- */
   .masthead{
     border-bottom: 1px solid var(--line);
@@ -481,19 +455,7 @@
   #cronHealthNote.stale{ color: var(--gold); font-weight: 600; }
 </style>
 </head>
-<body class="locked">
-
-<!-- 팀 내부용 간단 접근 제어 (완전한 보안은 아니며, 캐주얼 접근 차단용입니다) -->
-<div id="gate">
-  <div class="box">
-    <span class="eyebrow">Stock Market Brief</span>
-    <h2>주식 시황 대시보드</h2>
-    <input type="password" id="pw" placeholder="비밀번호">
-    <button onclick="tryUnlock()">입장</button>
-    <div class="err" id="pwErr"></div>
-    <div class="hint">배포 전 TEAM_PASSWORD 값을 팀 내부 비밀번호로 교체하세요.</div>
-  </div>
-</div>
+<body>
 
 <div id="app">
 <div class="wrap">
@@ -648,8 +610,6 @@
      0. 설정
      ============================================================ */
   const USE_LIVE_API = true;           // KRX 업종지수는 실제로 연동됨. false로 바꾸면 스냅샷(DATA) 값만 사용.
-  const REQUIRE_PASSWORD = false;       // 현재 비활성화. 접근 제어는 추후 서버(Vercel Edge Middleware 등) 단에서 처리 예정.
-  const TEAM_PASSWORD = "";             // 다시 켤 경우에만 사용됩니다.
 
   /* ============================================================
      0-1. 갱신 원칙
@@ -2013,20 +1973,6 @@
   }
 
   /* ============================================================
-     4. 접근 제어 (간단한 클라이언트 측 게이트, 세션 유지 없음)
-     ============================================================ */
-  function tryUnlock(){
-    const val = document.getElementById("pw").value;
-    if(val === TEAM_PASSWORD){
-      document.body.classList.remove("locked");
-      document.body.classList.add("unlocked");
-    } else {
-      document.getElementById("pwErr").textContent = "비밀번호가 올바르지 않습니다.";
-    }
-  }
-  document.getElementById("pw")?.addEventListener("keydown", e => { if(e.key === "Enter") tryUnlock(); });
-
-  /* ============================================================
      4-1. 다크/라이트 테마 전환
      -----------------------------------------------------------
      localStorage에 저장해서 다음 방문 때도 마지막으로 고른 테마가 유지됩니다.
@@ -2092,10 +2038,6 @@
     let savedTheme = "dark";
     try { savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "dark"; } catch(err) { /* 프라이빗 브라우징 등으로 접근 실패해도 기본값(다크)으로 진행 */ }
     applyTheme(savedTheme);
-    if(!REQUIRE_PASSWORD){
-      document.body.classList.remove("locked");
-      document.body.classList.add("unlocked");
-    }
     if(USE_LIVE_API){ await fetchLiveData(); }
     restoreSelectedTrend();
     render();
