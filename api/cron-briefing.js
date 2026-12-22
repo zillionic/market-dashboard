@@ -203,7 +203,10 @@ const MACRO_RELEASES = [
     units: [{ param: "pch", displayFormat: "pct", period: "MoM" }, { param: "pc1", displayFormat: "pct", period: "YoY" }] },
   { keyword: "Advance Monthly Sales for Retail", ko: "미국 소매판매", periodOffset: -1, seriesId: "RSAFS",
     units: [{ param: "pch", displayFormat: "pct", period: "MoM" }, { param: "pc1", displayFormat: "pct", period: "YoY" }] },
-  { keyword: "Gross Domestic Product", ko: "미국 GDP(국내총생산)", periodOffset: null, seriesId: "A191RL1Q225SBEA",
+  // exact: FRED에는 "Debt to Gross Domestic Product Ratios"·"Gross Domestic Product by Industry"·
+  // "~ by State"처럼 이름에 GDP가 들어간 다른 release가 같은 날 함께 올라와서, 부분 일치로 찾으면
+  // 대시보드에 "미국 GDP"가 4번 겹쳐 떴습니다(2026-12-23 실제 확인). 원문명이 정확히 같은 것만 씁니다.
+  { keyword: "Gross Domestic Product", exact: true, ko: "미국 GDP(국내총생산)", periodOffset: null, seriesId: "A191RL1Q225SBEA",
     units: [{ param: "lin", displayFormat: "pct", period: "QoQ" }] }, // 분기 데이터라 MoM/YoY 대신 전기비(연율)
   { keyword: "Industrial Production", ko: "미국 산업생산·설비가동률", periodOffset: -1, seriesId: "INDPRO",
     units: [{ param: "pch", displayFormat: "pct", period: "MoM" }, { param: "pc1", displayFormat: "pct", period: "YoY" }] },
@@ -294,8 +297,10 @@ function matchAndFilterMacroReleases(rows) {
   // 원문 release_name으로 keyword를 찾아서, 필터 통과 여부와 한글 표시명(ko)을 동시에 얻습니다.
   const matched = rows
     .map((r) => {
-      const hit = MACRO_RELEASES.find((m) =>
-        (r.release_name || "").toLowerCase().includes(m.keyword.toLowerCase())
+      const name = (r.release_name || "").trim().toLowerCase();
+      const hit = MACRO_RELEASES.find((m) => m.exact
+        ? name === m.keyword.toLowerCase()
+        : name.includes(m.keyword.toLowerCase())
       );
       return hit ? { date: r.date, rawName: r.release_name, ...hit } : null;
     })
@@ -317,10 +322,23 @@ function matchAndFilterMacroReleases(rows) {
   //  한글명에 매핑되는 경우까지 "중복"으로 오판해 지워버리는 걸 막기 위함입니다.)
   const rawCounts = {};
   deduped.forEach((e) => { rawCounts[e.rawName] = (rawCounts[e.rawName] || 0) + 1; });
-  const filtered = deduped.filter((e) => rawCounts[e.rawName] === 1);
+  const safe = deduped.filter((e) => rawCounts[e.rawName] === 1);
   const droppedBySafetyFilter = deduped.filter((e) => rawCounts[e.rawName] > 1);
 
-  return { matched, deduped, filtered, droppedBySafetyFilter };
+  // 화면에는 한글 표시명으로 보이므로, 원문명이 달라도 같은 날 같은 표시명은 한 번만 둡니다
+  // (부분 일치로 비슷한 release가 함께 걸려도 같은 줄이 여러 번 뜨지 않게 하는 안전망).
+  // 원문명이 키워드와 정확히 같은 것을 우선 남깁니다.
+  const byLabel = new Map();
+  for (const e of safe) {
+    const key = `${e.date}|${e.ko}`;
+    const prev = byLabel.get(key);
+    const isExact = (e.rawName || "").trim().toLowerCase() === e.keyword.toLowerCase();
+    if (!prev || (isExact && !prev.isExact)) byLabel.set(key, { e, isExact });
+  }
+  const filtered = safe.filter((e) => byLabel.get(`${e.date}|${e.ko}`).e === e);
+  const droppedAsSameLabel = safe.filter((e) => byLabel.get(`${e.date}|${e.ko}`).e !== e);
+
+  return { matched, deduped, filtered, droppedBySafetyFilter, droppedAsSameLabel };
 }
 
 async function fetchMacroCalendar() {
@@ -1639,7 +1657,7 @@ module.exports = async function handler(req, res) {
       if (!rawRes.ok) throw new Error(`FRED API 오류 (${rawRes.status}): ${await rawRes.text().catch(() => "")}`);
       const rawJson = await rawRes.json();
       const rows = rawJson.release_dates || [];
-      const { matched, deduped, filtered, droppedBySafetyFilter } = matchAndFilterMacroReleases(rows);
+      const { matched, deduped, filtered, droppedBySafetyFilter, droppedAsSameLabel } = matchAndFilterMacroReleases(rows);
       res.status(200).json({
         hasApiKey: true,
         window: { realtimeStart, realtimeEnd },
@@ -1648,6 +1666,7 @@ module.exports = async function handler(req, res) {
         dedupedCount: deduped.length,
         finalCount: filtered.length,
         droppedBySafetyFilter,
+        droppedAsSameLabel,
       });
     } catch (err) {
       res.status(500).json({ error: String(err) });
