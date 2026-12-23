@@ -11,10 +11,17 @@
 //   GET /api/briefing?date=YYYY-MM-DD      → 그날 기록 하나 (저장 구조는 lib/archive.js 참고)
 // -----------------------------------------------------------------------------
 
-const { readIndex, readDay, DATE_RE } = require("../lib/archive");
+const archive = require("../lib/archive");
+const { DATE_RE } = archive;
 
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+// [미리보기 전용 — main에 합치지 않음] 미리보기 배포엔 Upstash 연결이 없어서, 날짜별 화면을
+// 볼 수 있도록 lib/archivePreviewFixture.js의 예시 기록을 대신 읽습니다.
+const fixture = !UPSTASH_URL ? require("../lib/archivePreviewFixture") : null;
+const readIndex = async () => (fixture ? fixture.index : archive.readIndex());
+const readDay = async (date) => (fixture ? fixture.days[date] || null : archive.readDay(date));
 
 module.exports = async function handler(req, res) {
   if (req.query.archive === "list") {

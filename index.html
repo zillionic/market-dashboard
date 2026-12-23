@@ -2225,7 +2225,7 @@
     applyTheme(savedTheme);
     if (ARCHIVE_DATE) {
       const entry = await fetchArchiveEntry(ARCHIVE_DATE);
-      if (entry) { ARCHIVE_ENTRY = entry; applyArchiveEntry(entry); }
+      if (entry) { ARCHIVE_ENTRY = entry; applyArchiveEntry(entry); if (entry.previewNote) archiveNoticeText = entry.previewNote; }
       else archiveNoticeText = `${ARCHIVE_DATE} 기록을 찾지 못해 오늘 화면을 보여드려요.`;
     }
     populateArchiveSelect(); // 기다리지 않음 — 목록이 늦게 와도 화면은 먼저 그립니다.
