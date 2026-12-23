@@ -576,7 +576,7 @@
 
       <div class="divider"></div>
 
-      <div class="sub">업종 등락 TOP5 · BOTTOM5</div>
+      <div class="sub">업종 등락 TOP5 · BOTTOM5 <span id="kr-sector-date"></span></div>
       <div class="heatmap" id="kr-sector-bars"></div>
 
       <div class="sub" style="margin-top:16px;">업종별 시황</div>
@@ -891,9 +891,13 @@
       if (t) { t.value = fmtNum(c.close); t.delta = d.long; t.cls = d.cls; }
     }
 
-    // 업종 TOP5 / BOTTOM5 (기존 reason은 이름이 같으면 재사용)
+    // 업종 TOP5 / BOTTOM5. 기존 reason은 "같은 기준일(basDd)"이고 이름이 같을 때만 재사용합니다
+    // — 다른 날 장의 이유가 이름만 같다고 붙어서 숫자와 엇갈리던 문제(2026-12-23) 방지.
     const prevReasons = {};
-    [...DATA.kr.sectorsTop, ...DATA.kr.sectorsBottom].forEach(s => { prevReasons[s.name] = s.reason; });
+    if (DATA.kr._sectorBasDd === krBasDd) {
+      [...DATA.kr.sectorsTop, ...DATA.kr.sectorsBottom].forEach(s => { prevReasons[s.name] = s.reason; });
+    }
+    if (Array.isArray(kospiJson.top5) && kospiJson.top5.length) DATA.kr._sectorBasDd = krBasDd;
     const mapRow = (r) => ({
       name: r.name,
       pct: r.pct,
@@ -1092,14 +1096,9 @@
       DATA.us.sectorsBottom = j.us.sectorsBottom;
     }
 
-    // Claude가 오늘 아침 생성해둔 업종별 이유를, 이름이 같은 업종에 매칭해서 덮어씁니다.
-    if (Array.isArray(j.kr?.sectorReasons) && j.kr.sectorReasons.length) {
-      const reasonMap = {};
-      j.kr.sectorReasons.forEach(r => { reasonMap[r.name] = r.reason; });
-      [...DATA.kr.sectorsTop, ...DATA.kr.sectorsBottom].forEach(s => {
-        if (reasonMap[s.name]) s.reason = reasonMap[s.name];
-      });
-    }
+    // 국내 업종 이유는 크론 값(j.kr.sectorReasons)을 쓰지 않습니다 — 크론 시점의 업종 목록이
+    // 화면의 업종 숫자와 다른 날 장일 수 있어서, 업종 숫자의 기준일(basDd)로 따로 받아옵니다
+    // (fetchAndApplyKrSectorReasons 참고).
   }
 
   // ---- [국내 업종 이유 온디맨드 보완] ----
@@ -1116,13 +1115,12 @@
   // 서버 호출이 실패하면 KR_SECTOR_REASONS_RETRY_MS 동안은 다시 부르지 않고 실패 표시만
   // 유지합니다(새 원문이 없는 날 1분마다 텔레그램 조회·실패가 반복되던 문제).
   const KR_SECTOR_REASONS_RETRY_MS = 5 * 60 * 1000;
-  let krSectorReasonCache = { date: "", map: {}, failedAt: 0 };
-  function kstDateKey(){
-    return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
-  }
+  let krSectorReasonCache = { basDd: "", map: {}, failedAt: 0 };
   async function fetchAndApplyKrSectorReasons(){
-    const today = kstDateKey();
-    if (krSectorReasonCache.date !== today) krSectorReasonCache = { date: today, map: {}, failedAt: 0 };
+    // 캐시는 "보는 날"이 아니라 업종 숫자의 기준일(basDd) 단위입니다 — 그 장 업종의 이유만 담습니다.
+    const basDd = DATA.kr._sectorBasDd || "";
+    if (!basDd) return false;
+    if (krSectorReasonCache.basDd !== basDd) krSectorReasonCache = { basDd, map: {}, failedAt: 0 };
     const shown = [...DATA.kr.sectorsTop, ...DATA.kr.sectorsBottom];
     const applyMap = (reasonMap) => shown.forEach(s => { if (reasonMap[s.name]) s.reason = reasonMap[s.name]; });
 
@@ -1136,7 +1134,7 @@
     }
     try {
       const currentSectors = shown.map(s => ({ name: s.name, pct: s.pct }));
-      const res = await fetch(`${KR_SECTOR_REASONS_API}?sectors=${encodeURIComponent(JSON.stringify(currentSectors))}`, { cache: "no-store" });
+      const res = await fetch(`${KR_SECTOR_REASONS_API}?basDd=${basDd}&sectors=${encodeURIComponent(JSON.stringify(currentSectors))}`, { cache: "no-store" });
       if (res.ok) {
         const reasonMap = await res.json();
         Object.assign(krSectorReasonCache.map, reasonMap);
@@ -1501,6 +1499,7 @@
     const blank = (rows) => rows.forEach((r) => { r.value = "—"; r.delta = ""; r.cls = ""; delete r.badge; });
     blank(DATA.ticker); blank(DATA.kr.indices); blank(DATA.us.indices);
     DATA.kr._prevClose = {};
+    DATA.kr._sectorBasDd = undefined;
     DATA.kr.breadth = [];
     DATA.kr.sectorsTop = []; DATA.kr.sectorsBottom = [];
     DATA.us.sectorsTop = []; DATA.us.sectorsBottom = [];
@@ -2146,6 +2145,12 @@
     renderBriefing("kr-briefing", DATA.kr.briefing);
     renderSectorSection("kr-sector-bars", "kr-sector-reasons", DATA.kr.sectorsTop, DATA.kr.sectorsBottom,
       ARCHIVE_ENTRY && !ARCHIVE_ENTRY.krComplete ? "국내 업종 등락은 거래소(KRX)가 다음 날 아침에 올려서, 이 기록에는 다음 날 아침 자동으로 채워집니다." : "");
+    // 업종 숫자·이유가 어느 날 장 기준인지 표시합니다(KRX가 전날 장을 늦게 올리는 아침엔 그 전 장일 수 있음).
+    const sectorDateEl = document.getElementById("kr-sector-date");
+    if (sectorDateEl) {
+      const b = DATA.kr._sectorBasDd;
+      sectorDateEl.textContent = b && !(ARCHIVE_ENTRY && !ARCHIVE_ENTRY.krComplete) ? `(${Number(b.slice(4, 6))}/${Number(b.slice(6, 8))} 장)` : "";
+    }
 
     renderIndexRow("us-index-row", DATA.us.indices, "us");
     updateTrendChart("us");

@@ -13,15 +13,23 @@
 // 같은 날 같은 업종 조합이면 이후 호출은 전부 캐시만 읽으므로,
 // "열 때마다 비용 발생"이 아니라 "그날 처음 그 업종이 나타났을 때 딱 한 번"만 비용이 듭니다.
 //
-// 호출: GET /api/kr-sector-reasons?sectors=<JSON 배열>
+// 호출: GET /api/kr-sector-reasons?basDd=YYYYMMDD&sectors=<JSON 배열>
+//   basDd: 화면에 뜬 업종 숫자의 KRX 기준일(그 장 날짜). 캐시도, 이유를 만드는 원문도 이 날짜
+//          기준입니다(2026-12-23 수정 — 아래 참고). 없으면 예전처럼 오늘 날짜로 취급합니다.
 //   sectors 예시: [{"name":"전기전자","pct":5.16},{"name":"보험","pct":-1.71},...]
+//
+// ⚠️ 2026-12-23: 예전엔 캐시가 "보는 날(오늘)" 기준이고 원문은 "가장 최근 글"이어서, KRX가
+// 전날 장 업종을 늦게 올리는 아침엔 업종 숫자와 이유가 서로 다른 날 장을 가리켰습니다
+// (예: 12/22 장 숫자로 제약 +2.43%인데 이유는 다른 날의 "상대적 소외"). 아침에 볼 때
+// 업종 숫자·이유가 모두 같은 장(전날 장)을 다루도록, 업종 숫자의 기준일(basDd)로 캐시를
+// 나누고 그날 올라온 국내 시황 글로만 이유를 만듭니다.
 //
 // 응답: { "전기전자": "이유...", "보험": "이유...", ... }
 // -----------------------------------------------------------------------------
 
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
 const { callClaude, stripJsonFence, MODEL_MAIN } = require("../lib/claude");
-const { fetchLatestPost } = require("../lib/telegramFreshPost");
+const { fetchPostOnDate } = require("../lib/telegramFreshPost");
 
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -50,15 +58,22 @@ function todayKSTCompact() {
   return kst.replace(/-/g, "");
 }
 
-// 텔레그램에서 국내 마감 시황 원문을 가져옵니다. cron-briefing.js와 동일한 신선도
-// 검증(최근 24시간 이내 글만 인정)이 적용된 공유 로직을 그대로 씁니다 — 예전엔 이
-// 파일만 별도로 신선도 체크 없이 키워드만 매칭해서, 국내 휴장일에 며칠 전 글로
-// 업종 이유를 생성하는 것과 같은 종류의 버그가 여기서도 재발할 수 있었습니다.
-// 매칭되는 글이 없으면(오늘 새 시황 글이 없음) null을 반환하므로 호출 측에서 처리합니다.
-async function fetchKrRaw() {
-  const text = await fetchLatestPost("shStrategy", ["코스피", "코스닥"]);
-  if (!text) throw new Error("최근 24시간 이내의 신한투자증권 국내 시황 원문을 찾지 못했습니다.");
+// 업종 숫자의 기준일(basDd) 장을 다룬 신한투자증권 국내 마감 시황 원문을 가져옵니다
+// (그날 KST에 올라온, 코스피·코스닥이 모두 들어간 가장 늦은 글). 못 찾으면 에러 —
+// 다른 날 글로 이유를 지어내는 것보다 비워두는 게 낫습니다.
+async function fetchKrRawForDate(basDd) {
+  const kstDate = `${basDd.slice(0, 4)}-${basDd.slice(4, 6)}-${basDd.slice(6, 8)}`;
+  const text = await fetchPostOnDate("shStrategy", ["코스피", "코스닥"], kstDate);
+  if (!text) throw new Error(`${kstDate} 장을 다룬 신한투자증권 국내 시황 원문을 찾지 못했습니다.`);
   return text;
+}
+
+// basDd는 숫자 8자리이고 최근 14일 이내여야 합니다(임의 날짜로 Claude 호출을 유도하는 남용 방지).
+function validBasDd(basDd) {
+  if (!/^\d{8}$/.test(basDd || "")) return false;
+  const t = Date.UTC(+basDd.slice(0, 4), +basDd.slice(4, 6) - 1, +basDd.slice(6, 8));
+  const ageDays = (Date.now() - t) / 864e5;
+  return ageDays > -1 && ageDays < 14;
 }
 
 async function generateReasonsFor(sectors, krRaw) {
@@ -106,7 +121,13 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const cacheKey = `sector-reasons:${todayKSTCompact()}`;
+  const basDd = req.query.basDd || todayKSTCompact();
+  if (!validBasDd(basDd)) {
+    res.status(400).json({ error: "basDd는 최근 14일 이내의 YYYYMMDD여야 합니다." });
+    return;
+  }
+  // 예전 키(sector-reasons:보는날짜)와 섞이지 않도록 이름을 바꿨습니다.
+  const cacheKey = `sector-reasons:basDd:${basDd}`;
 
   try {
     let cache = {};
@@ -122,7 +143,7 @@ module.exports = async function handler(req, res) {
     // Claude를 부르지 않고, 이미 캐시에 있는 것만 돌려줍니다 — 실제 사용 패턴에서는 절대
     // 도달하지 않는 상한이라 정상 트래픽에는 영향이 없습니다.
     if (missing.length > 0 && Object.keys(cache).length < MAX_CACHED_SECTORS_PER_DAY) {
-      const krRaw = await fetchKrRaw();
+      const krRaw = await fetchKrRawForDate(basDd);
       const newReasons = await generateReasonsFor(missing, krRaw);
       newReasons.forEach((r) => { cache[r.name] = r.reason; });
       await redisSet(cacheKey, cache);

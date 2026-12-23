@@ -1894,32 +1894,17 @@ module.exports = async function handler(req, res) {
           console.warn("국내 시황 원문을 어느 채널에서도 가져오지 못했습니다 — 기존 값을 유지합니다.");
           return existingPayload?.kr || null;
         }
-        // summarize()·fetchKrSectors()는 서로 무관해서(각각 원문 요약, KRX 조회) 동시에
-        // 시작합니다 — generateSectorReasons()만 fetchKrSectors() 결과가 있어야 하므로
-        // 그 뒤에 이어집니다.
-        const [briefingOutcome, sectorsOutcome] = await Promise.allSettled([
-          summarize(krSources, "국내(코스피/코스닥)"),
-          fetchKrSectors(),
-        ]);
-        if (briefingOutcome.status === "rejected") throw briefingOutcome.reason;
-        const krBriefing = briefingOutcome.value;
-        // 업종별 이유는 별도 실패로 국내 시황 전체가 죽지 않도록 따로 처리합니다.
-        let krSectorReasons = existingPayload?.kr?.sectorReasons || [];
-        if (sectorsOutcome.status === "rejected") {
-          console.warn("국내 업종 데이터 조회 실패, 이유 생성을 건너뜁니다:", sectorsOutcome.reason);
-        } else {
-          try {
-            const { top5, bottom5 } = sectorsOutcome.value;
-            krSectorReasons = await generateSectorReasons(krSources, [...top5, ...bottom5], "한국 증시");
-          } catch (err) {
-            console.warn("국내 업종별 이유 생성 실패, 기존 값을 유지합니다:", err);
-          }
-        }
+        const krBriefing = await summarize(krSources, "국내(코스피/코스닥)");
+        // ⚠️ 2026-12-23: 국내 업종 이유는 여기서 만들지 않습니다. KRX가 전날 장 업종을 아침
+        // 8시 이후(늦으면 더 나중)에 올려서, 07시대 크론이 받는 업종 목록은 시황 원문(전날 장)과
+        // 다른 날 장이었고, 그 이유가 대시보드 업종 숫자와 엇갈려 보였습니다. 이제 대시보드가
+        // 화면의 업종 숫자 기준일(basDd)을 넘겨 api/kr-sector-reasons.js가 그날 장 원문으로
+        // 만들어 basDd별로 캐시합니다. 필드는 다른 코드 호환을 위해 빈 배열로 남겨둡니다.
         const krFirms = krSources.map(s => s.firm).join("·");
         return {
           briefing: krBriefing,
           briefingSource: `출처: ${krFirms}(국내 시황) · Claude 자동 종합`,
-          sectorReasons: krSectorReasons,
+          sectorReasons: [],
         };
       })(),
       (async () => {
@@ -2000,29 +1985,6 @@ module.exports = async function handler(req, res) {
 
     await redisSet("briefing:latest", payload);
 
-    // 대시보드의 온디맨드 업종 이유(api/kr-sector-reasons.js)가 쓰는 당일 캐시를, 크론이 방금
-    // 만든(또는 새 원문이 없어 유지한) 국내 업종 이유로 미리 채웁니다. 예전엔 이 캐시가 비어
-    // 있어서, 매일 처음 대시보드를 열 때 크론이 이미 만든 것과 같은 업종 10개의 이유를
-    // Claude로 한 번 더 생성했고(같은 텔레그램 원문 재조회 포함), 새 원문이 없는 주말·월요일
-    // 오전엔 원문을 못 찾아 1분마다 텔레그램 조회 + 실패를 반복했습니다. 이미 캐시에 있는
-    // 업종(오늘 온디맨드로 먼저 만든 것)은 덮어쓰지 않습니다.
-    // 노션 단계의 시간 예산을 잡아먹지 않도록 기다리지 않고 시작해두고, 응답 직전에 합류합니다.
-    const seedReasons = Array.isArray(payload.kr.sectorReasons) ? payload.kr.sectorReasons : [];
-    const sectorReasonsSeedPromise = (async () => {
-      if (seedReasons.length === 0) return;
-      try {
-        const cacheKey = `sector-reasons:${todayKSTCompact()}`;
-        const cache = (await redisGet(cacheKey).catch(() => null)) || {};
-        let added = 0;
-        seedReasons.forEach((r) => {
-          if (r && r.name && r.reason && !cache[r.name]) { cache[r.name] = r.reason; added++; }
-        });
-        if (added > 0) await redisSet(cacheKey, cache);
-      } catch (err) {
-        console.warn("업종 이유 당일 캐시 미리 채우기 실패(대시보드가 필요 시 직접 생성):", err);
-      }
-    })();
-
     // 날짜별 아카이브: 오늘 아침 화면을 하루치 기록으로 남기고, 지난 기록 중 국내 업종이
     // 비어 있던 것(KRX가 다음 날 아침에 올림)을 채웁니다. 노션 단계와 병렬로 돌리고 응답
     // 직전에 합류합니다. 실패해도 대시보드·노션에는 영향이 없습니다.
@@ -2047,7 +2009,6 @@ module.exports = async function handler(req, res) {
       force: !!req.query.forceNotion,
     });
 
-    await sectorReasonsSeedPromise;
     const archiveResult = await archivePromise;
     res.status(200).json({ ok: true, notion: notionResult, archive: archiveResult, ...payload });
   } catch (err) {
