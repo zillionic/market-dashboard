@@ -5,12 +5,49 @@
 // 여기엔 Claude API 호출이 없습니다 (몇 번을 새로고침해도 비용 0원).
 //
 // 호출: GET https://<your-project>.vercel.app/api/briefing
+//
+// 날짜별 아카이브(지난 시황 다시 보기)도 함수 개수 제한(Hobby 12개) 때문에 여기서 같이 읽습니다:
+//   GET /api/briefing?archive=list         → { entries: [{ date, krDate, usDate, krComplete }, ...] } (최신순)
+//   GET /api/briefing?date=YYYY-MM-DD      → 그날 기록 하나 (저장 구조는 lib/archive.js 참고)
 // -----------------------------------------------------------------------------
+
+const { readIndex, readDay, DATE_RE } = require("../lib/archive");
 
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 
 module.exports = async function handler(req, res) {
+  if (req.query.archive === "list") {
+    try {
+      const entries = await readIndex();
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).json({ entries });
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+    return;
+  }
+
+  if (req.query.date !== undefined) {
+    if (!DATE_RE.test(req.query.date)) {
+      res.status(400).json({ error: "date는 YYYY-MM-DD 형식이어야 합니다." });
+      return;
+    }
+    try {
+      const entry = await readDay(req.query.date);
+      if (!entry) {
+        res.status(404).json({ error: `${req.query.date} 기록이 없습니다.` });
+        return;
+      }
+      // 지난 기록은 다음 날 국내 업종이 한 번 채워지는 것 말고는 바뀌지 않아서 잠깐 캐시해도 됩니다.
+      res.setHeader("Cache-Control", entry.krComplete ? "public, s-maxage=3600" : "no-store");
+      res.status(200).json(entry);
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+    return;
+  }
+
   try {
     const r = await fetch(`${UPSTASH_URL}/get/briefing:latest`, {
       headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },

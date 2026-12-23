@@ -54,6 +54,8 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 // 계속 진행되게 합니다. (다른 api/*.js에도 동일 로직이 필요해 ../lib로 공유)
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
 const { callClaude, stripJsonFence, MODEL_MAIN, MODEL_LIGHT } = require("../lib/claude");
+// 날짜별 아카이브(지난 시황 다시 보기) — 저장 구조·국내 업종 다음 날 채우기는 lib/archive.js 참고.
+const { captureLiveResponses, runArchiveStep } = require("../lib/archive");
 
 // vercel.json의 maxDuration(초 단위)과 반드시 일치시켜야 하는 값. 아래 시간 예산
 // 가드가 이 값을 기준으로 "지금 노션 단계를 시작해도 안전한지"를 판단합니다.
@@ -1762,6 +1764,27 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  // 수동 실행: ?archiveOnly=1 로 호출하면 시황 생성·노션 없이 날짜별 아카이브 단계만 돌립니다
+  // (지난 기록의 국내 업종 채우기 + 아침 09시 전이면 오늘 기록 저장). 지난 기록을 채울 때
+  // 업종 이유 생성에 Claude를 부를 수 있어서 인증이 필요합니다.
+  if (req.query.archiveOnly) {
+    if (!requireCronSecret(req, res)) return;
+    try {
+      const [liveResponses, briefingPayload, krSourcesRaw] = await Promise.all([
+        captureLiveResponses(),
+        redisGet("briefing:latest"),
+        fetchMarketSources(KR_TELEGRAM_CHANNELS, KR_RAW_KEYWORDS),
+      ]);
+      const result = await runArchiveStep({
+        liveResponses, briefingPayload, krSources: onlySuccessful(krSourcesRaw), generateSectorReasons,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+    return;
+  }
+
   // Vercel Cron 검증 (CRON_SECRET을 설정한 경우에만 강제)
   const auth = req.headers.authorization;
   if (process.env.CRON_SECRET && auth !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -1780,6 +1803,14 @@ module.exports = async function handler(req, res) {
   try {
     // 아래 노션 단계 직전에 "지금 시작해도 안전한지"를 판단하기 위한 기준 시각.
     const mainStartedAt = Date.now();
+
+    // 날짜별 아카이브용 "실시간" 응답(지수·업종·등락 종목 수·원자재·국채)을 지금(국내 개장 전,
+    // 미국 마감 후) 미리 받아둡니다. 다른 단계와 무관해서 병렬로 시작하고, 아래 아카이브
+    // 단계에서 합류합니다. 실패해도 그 항목만 비어서 저장됩니다.
+    const archiveLivePromise = captureLiveResponses().catch((err) => {
+      console.warn("아카이브용 실시간 응답 수집 실패:", err);
+      return {};
+    });
 
     // ⚠️ 2026-08-18 세 번 연속 재발한 FUNCTION_INVOCATION_TIMEOUT을 겪으며 알게 된
     // 구조적 문제: 매크로/실적/공시/뉴스 캘린더·지수 히스토리("그룹 B")는 국내/해외
@@ -1992,6 +2023,23 @@ module.exports = async function handler(req, res) {
       }
     })();
 
+    // 날짜별 아카이브: 오늘 아침 화면을 하루치 기록으로 남기고, 지난 기록 중 국내 업종이
+    // 비어 있던 것(KRX가 다음 날 아침에 올림)을 채웁니다. 노션 단계와 병렬로 돌리고 응답
+    // 직전에 합류합니다. 실패해도 대시보드·노션에는 영향이 없습니다.
+    const archivePromise = (async () => {
+      try {
+        return await runArchiveStep({
+          liveResponses: await archiveLivePromise,
+          briefingPayload: payload,
+          krSources,
+          generateSectorReasons,
+        });
+      } catch (err) {
+        console.warn("날짜별 아카이브 저장 실패(대시보드·노션과 무관):", err);
+        return { error: String(err) };
+      }
+    })();
+
     // 노션 업데이트는 실패해도 대시보드 데이터 저장에는 영향 없도록 별도 함수·try/catch로 분리합니다.
     const notionResult = await runNotionStage({
       krSources, usSources, notableDisclosuresThisWeek,
@@ -2000,7 +2048,8 @@ module.exports = async function handler(req, res) {
     });
 
     await sectorReasonsSeedPromise;
-    res.status(200).json({ ok: true, notion: notionResult, ...payload });
+    const archiveResult = await archivePromise;
+    res.status(200).json({ ok: true, notion: notionResult, archive: archiveResult, ...payload });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }

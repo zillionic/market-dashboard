@@ -453,6 +453,19 @@
     font-size: 12px; color: var(--ink-faint); line-height:1.8;
   }
   #cronHealthNote.stale{ color: var(--gold); font-weight: 600; }
+
+  /* 날짜별 아카이브(지난 시황 다시 보기) */
+  .archive-picker{ display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-bottom:6px; }
+  .archive-picker label{ font-size:12px; color: var(--ink-dim); }
+  .archive-picker select{
+    font-family:'JetBrains Mono', monospace; font-size:12px;
+    background: var(--panel-2); color: var(--ink); border:1px solid var(--line);
+    border-radius:6px; padding:4px 6px; max-width:260px; cursor:pointer;
+  }
+  .archive-picker select:hover, .archive-picker select:focus{ border-color: var(--gold); outline:none; }
+  .archive-note{ font-size:12px; color: var(--gold); margin-top:2px; }
+  .market-status a{ color: var(--gold); }
+  .sector-empty{ font-size:13px; color: var(--ink-dim); padding:12px 0; }
 </style>
 </head>
 <body>
@@ -469,6 +482,13 @@
       <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" aria-label="테마 전환">
         <span id="themeToggleIcon">🌙</span>
       </button>
+      <div class="archive-picker">
+        <label for="archiveSelect">날짜</label>
+        <select id="archiveSelect" onchange="onArchiveSelect(this.value)" aria-label="지난 시황 날짜 선택">
+          <option value="">오늘 (실시간)</option>
+        </select>
+      </div>
+      <div class="archive-note" id="archiveNote"></div>
       <div class="date" id="todayDate">-</div>
       <div class="market-status" id="marketStatus"></div>
       <div class="date" id="updatedAt" style="margin-top:4px;">-</div>
@@ -656,6 +676,13 @@
   }
 
   function renderDateStatus(){
+    if (ARCHIVE_ENTRY) {
+      document.getElementById("todayDate").textContent = formatKoreanDate(isoToLocalDate(ARCHIVE_ENTRY.date)) + " 아침 기록";
+      const st = document.getElementById("marketStatus");
+      st.innerHTML = '지난 시황 · <a href="./">오늘 화면 보기</a>';
+      st.className = "market-status closed";
+      return;
+    }
     const today = new Date();
     document.getElementById("todayDate").textContent = formatKoreanDate(today) + " 접속";
     const statusEl = document.getElementById("marketStatus");
@@ -816,6 +843,9 @@
   }
   // 오늘(KST) 날짜를 KRX basDd 형식("YYYYMMDD")으로.
   function todayKstCompact(){
+    // 지난 기록을 볼 땐 "그 기록의 국내 마감일"을 오늘로 보고 계산합니다(전일 종가 판단용 —
+    // krPrevCloseFromComposite 참고). 그래야 그날 아침 화면과 같은 등락폭이 나옵니다.
+    if (ARCHIVE_ENTRY && ARCHIVE_ENTRY.krDate) return ARCHIVE_ENTRY.krDate.replace(/-/g, "");
     return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" }).replace(/-/g, "");
   }
 
@@ -1397,6 +1427,150 @@
 
 
   /* ============================================================
+     2-1. 날짜별 아카이브 (지난 시황 다시 보기)
+     -----------------------------------------------------------
+     크론이 매일 아침 "대시보드가 받아 그리는 응답 그대로"를 하루치 기록으로 저장합니다
+     (lib/archive.js). ?date=YYYY-MM-DD 로 열면 그 기록을 위 apply*() 함수들에 그대로 넣어서
+     실시간 화면과 같은 모양으로 그리고, 자동 갱신은 하지 않습니다. 실시간 화면으로 돌아가려면
+     날짜 선택에서 "오늘 (실시간)"을 고르거나 주소에서 ?date를 빼면 됩니다.
+     ============================================================ */
+  const ARCHIVE_LIST_API = "/api/briefing?archive=list";
+  const ARCHIVE_DAY_API = "/api/briefing?date=";
+  const ARCHIVE_DATE = (() => {
+    const d = new URLSearchParams(location.search).get("date");
+    return /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d : null;
+  })();
+  let ARCHIVE_ENTRY = null;     // 지난 기록을 보는 중이면 그 기록, 아니면 null(실시간)
+  let archiveNoticeText = "";
+
+  function isoToLocalDate(iso){
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  function shortMd(iso){
+    if (!iso) return "?";
+    const [, m, d] = iso.split("-");
+    return `${Number(m)}/${Number(d)}`;
+  }
+  function archiveOptionLabel(e){
+    const dow = ['일','월','화','수','목','금','토'][isoToLocalDate(e.date).getDay()];
+    return `${shortMd(e.date)}(${dow}) 아침 · 국내 ${shortMd(e.krDate)} · 미국 ${shortMd(e.usDate)}`;
+  }
+
+  async function populateArchiveSelect(){
+    const sel = document.getElementById("archiveSelect");
+    if (!sel) return;
+    try {
+      const res = await fetch(ARCHIVE_LIST_API, { cache: "no-store" });
+      if (!res.ok) throw new Error(`archive list ${res.status}`);
+      const { entries } = await res.json();
+      if (!Array.isArray(entries) || entries.length === 0) {
+        sel.insertAdjacentHTML("beforeend", '<option value="" disabled>지난 기록 없음 (매일 아침 쌓여요)</option>');
+        return;
+      }
+      entries.forEach((e) => {
+        const opt = document.createElement("option");
+        opt.value = e.date;
+        opt.textContent = archiveOptionLabel(e);
+        sel.appendChild(opt);
+      });
+      if (ARCHIVE_ENTRY) sel.value = ARCHIVE_ENTRY.date;
+    } catch (err) {
+      console.warn("아카이브 목록 조회 실패:", err);
+      sel.insertAdjacentHTML("beforeend", '<option value="" disabled>지난 기록을 불러오지 못했어요</option>');
+    }
+  }
+
+  function onArchiveSelect(date){
+    location.href = date ? `?date=${encodeURIComponent(date)}` : location.pathname;
+  }
+
+  async function fetchArchiveEntry(date){
+    try {
+      const res = await fetch(ARCHIVE_DAY_API + encodeURIComponent(date), { cache: "no-store" });
+      if (!res.ok) { console.warn("아카이브 조회 실패:", res.status); return null; }
+      return await res.json();
+    } catch (err) {
+      console.warn("아카이브 조회 실패:", err);
+      return null;
+    }
+  }
+
+  // 초기 DATA에 들어 있는 예시 값(2026-08-07)이 지난 기록에 섞여 보이지 않도록 비웁니다.
+  function resetDataForArchive(){
+    const blank = (rows) => rows.forEach((r) => { r.value = "—"; r.delta = ""; r.cls = ""; delete r.badge; });
+    blank(DATA.ticker); blank(DATA.kr.indices); blank(DATA.us.indices);
+    DATA.kr._prevClose = {};
+    DATA.kr.breadth = [];
+    DATA.kr.sectorsTop = []; DATA.kr.sectorsBottom = [];
+    DATA.us.sectorsTop = []; DATA.us.sectorsBottom = [];
+    DATA.kr.briefing = "이 날 국내 시황 기록이 없습니다.";
+    DATA.us.briefing = "이 날 해외 시황 기록이 없습니다.";
+    Object.keys(DATA.kr.history).forEach((k) => { DATA.kr.history[k] = []; });
+    Object.keys(DATA.us.history).forEach((k) => { DATA.us.history[k] = []; });
+    DATA.macroCalendar = []; DATA.earningsCalendar = []; DATA.disclosuresCalendar = []; DATA.newsCalendar = [];
+    DATA.lastCronRun = null;
+  }
+
+  // 실시간 fetchLiveData()와 같은 순서로 같은 apply*() 함수에 기록을 넣습니다.
+  function applyArchiveEntry(entry){
+    const raw = entry.raw || {};
+    const krBasDd = (entry.krDate || "").replace(/-/g, "");
+    resetDataForArchive();
+
+    if (raw.kospi && raw.kosdaq) applyKrMarket({ kospiJson: raw.kospi, kosdaqJson: raw.kosdaq });
+    if (!entry.krComplete) { DATA.kr.sectorsTop = []; DATA.kr.sectorsBottom = []; }
+    applyBreadth(raw.breadth && raw.breadth.basDd === krBasDd ? raw.breadth : null);
+    applyUsIndices(raw.usIndices);
+    applyKrIndices(raw.krIndices);
+    applyExtraTickers(raw.extraTickers);
+    applyTreasuryYields(raw.treasuryYields);
+    // 크론이 아침에 만든 국내 업종 이유는 하루 전 업종 목록 기준이라 쓰지 않고,
+    // 다음 날 그 마감일 업종으로 다시 만든 이유(entry.krSectorReasons)를 씁니다.
+    if (raw.briefing) applyBriefing({ ...raw.briefing, kr: { ...(raw.briefing.kr || {}), sectorReasons: [] }, generatedAt: null });
+    const reasons = entry.krSectorReasons || {};
+    [...DATA.kr.sectorsTop, ...DATA.kr.sectorsBottom].forEach((s) => { s.reason = reasons[s.name] || "기록된 사유 없음"; });
+    applyHistory(raw.history);
+    applyMacro(raw.macro);
+    applyEarnings(raw.earnings);
+    applyDisclosures(raw.disclosures);
+    applyNews(raw.news);
+
+    const krLabel = entry.krDate ? `${shortMd(entry.krDate)} 마감` : "마감일 미상";
+    const usLabel = entry.usDate ? `${shortMd(entry.usDate)} 마감` : "마감일 미상";
+    const krBadge = document.getElementById("krMarketBadge");
+    if (krBadge && entry.krDate) {
+      const [, m, d] = entry.krDate.split("-");
+      krBadge.textContent = `${Number(m)}월 ${Number(d)}일 마감`;
+      krBadge.className = "badge snapshot";
+    }
+    const capturedKst = entry.capturedAt
+      ? new Date(entry.capturedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false })
+      : "";
+    DATA.updatedAt = `국내 ${krLabel} · 해외 ${usLabel} 기준${capturedKst ? ` (${capturedKst} KST 기록)` : ""}`;
+
+    // 기록에서 빠진 항목은 실시간 화면의 "갱신 실패"처럼 개수만 알려줍니다.
+    const missing = [
+      ["국내 지수·업종", raw.kospi], ["국내 지수·환율", raw.krIndices], ["해외 지수", raw.usIndices],
+      ["시황 코멘트", raw.briefing], ["추이 차트", raw.history], ["원자재·VIX", raw.extraTickers],
+      ["국채 금리", raw.treasuryYields], ["매크로 캘린더", raw.macro], ["실적 캘린더", raw.earnings],
+      ["공시 캘린더", raw.disclosures], ["뉴스 캘린더", raw.news],
+    ].filter(([, v]) => !v).map(([label]) => label);
+    if (entry.krComplete && !(raw.breadth && raw.breadth.basDd === krBasDd)) missing.push("국내 등락 비율");
+    const warn = document.getElementById("liveDataWarn");
+    if (warn) {
+      warn.className = "live-warn";
+      if (missing.length) { warn.textContent = `⚠ 이 날 기록에 없는 항목 ${missing.length}개`; warn.title = missing.join(", "); }
+      else { warn.textContent = ""; warn.removeAttribute("title"); }
+    }
+  }
+
+  function renderArchiveNote(){
+    const el = document.getElementById("archiveNote");
+    if (el) el.textContent = archiveNoticeText;
+  }
+
+  /* ============================================================
      3. 렌더링
      ============================================================ */
   function renderTicker(){
@@ -1749,8 +1923,13 @@
     }).join("");
   }
 
-  function renderSectorSection(barsId, reasonsId, top5, bottom5){
+  function renderSectorSection(barsId, reasonsId, top5, bottom5, emptyText){
     const combined = [...top5, ...bottom5];
+    if (combined.length === 0 && emptyText) {
+      document.getElementById(barsId).innerHTML = "";
+      document.getElementById(reasonsId).innerHTML = `<div class="sector-empty">${emptyText}</div>`;
+      return;
+    }
     renderSectorHeatmap(barsId, reasonsId, combined);
     document.getElementById(reasonsId).innerHTML = combined.map((d, i) => {
       const isPos = d.pct >= 0;
@@ -1933,7 +2112,11 @@
     // SNAPSHOT은 자동 갱신이 아예 안 도니(startAutoRefresh 참고) 툴팁 없음.
     const badge = document.getElementById("modeBadge");
     const autoRefreshTitle = `${LIVE_REFRESH_INTERVAL_MS / 1000}초마다 자동 갱신됩니다`;
-    if (!USE_LIVE_API) {
+    if (ARCHIVE_ENTRY) {
+      badge.textContent = "ARCHIVE";
+      badge.className = "badge snapshot";
+      badge.title = "지난 기록이라 자동 갱신되지 않습니다";
+    } else if (!USE_LIVE_API) {
       badge.textContent = "SNAPSHOT";
       badge.className = "badge snapshot";
       badge.removeAttribute("title");
@@ -1961,7 +2144,8 @@
     updateTrendChart("kr");
     renderBreadthBars("kr-breadth", DATA.kr.breadth);
     renderBriefing("kr-briefing", DATA.kr.briefing);
-    renderSectorSection("kr-sector-bars", "kr-sector-reasons", DATA.kr.sectorsTop, DATA.kr.sectorsBottom);
+    renderSectorSection("kr-sector-bars", "kr-sector-reasons", DATA.kr.sectorsTop, DATA.kr.sectorsBottom,
+      ARCHIVE_ENTRY && !ARCHIVE_ENTRY.krComplete ? "국내 업종 등락은 거래소(KRX)가 다음 날 아침에 올려서, 이 기록에는 다음 날 아침 자동으로 채워집니다." : "");
 
     renderIndexRow("us-index-row", DATA.us.indices, "us");
     updateTrendChart("us");
@@ -1969,7 +2153,8 @@
     renderSectorSection("us-sector-bars", "us-sector-reasons", DATA.us.sectorsTop, DATA.us.sectorsBottom);
 
     document.getElementById("footerSources").textContent = DATA.sources;
-    renderCronHealth(DATA.lastCronRun);
+    renderCronHealth(ARCHIVE_ENTRY ? null : DATA.lastCronRun);
+    renderArchiveNote();
   }
 
   /* ============================================================
@@ -2009,7 +2194,7 @@
   let isRefreshing = false;
 
   async function refreshLiveData(){
-    if(!USE_LIVE_API || isRefreshing) return;
+    if(!USE_LIVE_API || ARCHIVE_ENTRY || isRefreshing) return;
     isRefreshing = true;
     try {
       await fetchLiveData();
@@ -2022,7 +2207,7 @@
   }
 
   function startAutoRefresh(){
-    if(!USE_LIVE_API) return;
+    if(!USE_LIVE_API || ARCHIVE_ENTRY) return;
     setInterval(() => {
       if(document.visibilityState === "visible") refreshLiveData();
     }, LIVE_REFRESH_INTERVAL_MS);
@@ -2038,7 +2223,13 @@
     let savedTheme = "dark";
     try { savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "dark"; } catch(err) { /* 프라이빗 브라우징 등으로 접근 실패해도 기본값(다크)으로 진행 */ }
     applyTheme(savedTheme);
-    if(USE_LIVE_API){ await fetchLiveData(); }
+    if (ARCHIVE_DATE) {
+      const entry = await fetchArchiveEntry(ARCHIVE_DATE);
+      if (entry) { ARCHIVE_ENTRY = entry; applyArchiveEntry(entry); }
+      else archiveNoticeText = `${ARCHIVE_DATE} 기록을 찾지 못해 오늘 화면을 보여드려요.`;
+    }
+    populateArchiveSelect(); // 기다리지 않음 — 목록이 늦게 와도 화면은 먼저 그립니다.
+    if(USE_LIVE_API && !ARCHIVE_ENTRY){ await fetchLiveData(); }
     restoreSelectedTrend();
     render();
     initTickerDrag();
