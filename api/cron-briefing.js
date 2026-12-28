@@ -963,7 +963,7 @@ async function fetchDisclosuresCalendar() {
 // NAVER API HUB(NCP 콘솔)로 이관되어, 엔드포인트·인증 헤더가 예전과 다릅니다.
 // (openapi.naver.com/v1/search/news.json + X-Naver-Client-Id/Secret 방식이 아니라
 // naverapihub.apigw.ntruss.com/search/v1/news + X-NCP-APIGW-API-KEY-ID/KEY 방식.)
-// 요금은 그대로 무료(하루 25,000건)입니다 — NCP 콘솔 > NAVER API HUB에서 "뉴스"
+// 요금은 그대로 무료입니다(2027-01-25부터 하루 5,000건·초당 20건 한도) — NCP 콘솔 > NAVER API HUB에서 "뉴스"
 // API를 신청하면 발급되는 Client ID/Secret을 아래 두 환경변수에 넣으면 됩니다.
 const NAVER_CLIENT_ID = process.env.NAVER_CLIENT_ID;
 const NAVER_CLIENT_SECRET = process.env.NAVER_CLIENT_SECRET;
@@ -1003,25 +1003,89 @@ function normalizeNewsTitle(title) {
   return title.replace(/^\[[^\]]*\]\s*/, "").replace(/\s+/g, "").toLowerCase();
 }
 
-async function fetchNaverNews(query) {
-  const url = `${NAVER_NEWS_ENDPOINT}?query=${encodeURIComponent(query)}&display=100&sort=date`;
-  const res = await fetchWithTimeout(url, {
-    headers: {
-      "X-NCP-APIGW-API-KEY-ID": NAVER_CLIENT_ID,
-      "X-NCP-APIGW-API-KEY": NAVER_CLIENT_SECRET,
-    },
-  }, 8000);
-  if (!res.ok) throw new Error(`네이버 뉴스 검색 실패 (${query}, ${res.status})`);
+// ⚠️ 2027-01-25 16:00 KST부터 네이버 검색 API(API HUB 뉴스 포함) 한도가 바뀝니다:
+// display 최대 20, start 최대 181, sort=date(최신순) 미제공, total 최대 200,
+// Client ID당 하루 5,000건·초당 20건. 그래서 예전처럼 "최신순 100건 한 번"으로 받지 않고,
+// 기본 정렬(정확도순)로 20건씩 start=1,21,…,181까지 나눠 받은 뒤 아래에서 최근 36시간
+// 기사만 남깁니다(바뀐 한도 안의 값이라 1/25 전에도 그대로 동작합니다).
+// 하루 1번 크론 기준 검색어 3개 × 최대 10페이지 = 최대 30건/일로 5,000건 한도와 거리가 멉니다.
+const NAVER_PAGE_SIZE = 20;      // 새 display 최대값
+const NAVER_MAX_START = 181;     // 새 start 최대값 → 페이지 10개(1, 21, …, 181)
+const NAVER_MAX_PER_SECOND = 10; // 초당 20건 한도의 절반만 씁니다
+const NAVER_PAGE_TIMEOUT_MS = 6000;
+const NAVER_TOTAL_BUDGET_MS = 20000; // 크론 전체 60초 한도 안에서 뉴스 단계가 오래 끌지 않게
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchNaverNewsPage(query, start) {
+  const url = `${NAVER_NEWS_ENDPOINT}?query=${encodeURIComponent(query)}&display=${NAVER_PAGE_SIZE}&start=${start}`;
+  const headers = {
+    "X-NCP-APIGW-API-KEY-ID": NAVER_CLIENT_ID,
+    "X-NCP-APIGW-API-KEY": NAVER_CLIENT_SECRET,
+  };
+  let res = await fetchWithTimeout(url, { headers }, NAVER_PAGE_TIMEOUT_MS);
+  if (res.status === 429) { // 초당 한도 초과 → 1초 쉬고 한 번만 다시
+    await sleep(1000);
+    res = await fetchWithTimeout(url, { headers }, NAVER_PAGE_TIMEOUT_MS);
+  }
+  if (!res.ok) throw new Error(`네이버 뉴스 검색 실패 (${query}, start=${start}, ${res.status})`);
   const json = await res.json();
-  return json.items || [];
+  return { items: json.items || [], total: Number(json.total) || 0 };
 }
 
-async function fetchKrNewsCandidates() {
-  if (!NAVER_CLIENT_ID || !NAVER_CLIENT_SECRET) return [];
-  const settled = await Promise.allSettled(NAVER_NEWS_QUERIES.map(fetchNaverNews));
-  const items = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+// 검색어마다 첫 페이지를 받아 total을 보고, 남은 페이지(최대 start=181)를 20건씩 받습니다.
+// 초당 요청 수는 모든 검색어를 합쳐 NAVER_MAX_PER_SECOND 이하로 맞춥니다.
+async function fetchNaverNewsAllPages(queries) {
+  const deadline = Date.now() + NAVER_TOTAL_BUDGET_MS;
+  const stats = queries.map((query) => ({ query, pages: 0, items: 0, total: null, errors: [] }));
+  const items = [];
+  const pending = queries.map((query, i) => ({ i, query, start: 1 }));
+
+  while (pending.length && Date.now() < deadline) {
+    const batch = pending.splice(0, NAVER_MAX_PER_SECOND);
+    const batchStartedAt = Date.now();
+    const settled = await Promise.allSettled(batch.map((j) => fetchNaverNewsPage(j.query, j.start)));
+    settled.forEach((r, k) => {
+      const job = batch[k];
+      const st = stats[job.i];
+      if (r.status !== "fulfilled") {
+        st.errors.push(String(r.reason && r.reason.message || r.reason));
+        return; // 첫 페이지가 실패하면 그 검색어는 다음 페이지를 요청하지 않습니다.
+      }
+      st.pages += 1;
+      st.items += r.value.items.length;
+      st.total = r.value.total;
+      items.push(...r.value.items);
+      // 첫 페이지에서 total을 알면 나머지 페이지(최대 181까지)를 한꺼번에 대기열에 넣어
+      // 다음 묶음부터 병렬로 받습니다.
+      if (job.start === 1 && r.value.items.length === NAVER_PAGE_SIZE) {
+        const lastStart = Math.min(r.value.total, NAVER_MAX_START);
+        for (let start = 1 + NAVER_PAGE_SIZE; start <= lastStart; start += NAVER_PAGE_SIZE) {
+          pending.push({ i: job.i, query: job.query, start });
+        }
+      }
+    });
+    if (pending.length) {
+      const wait = 1000 - (Date.now() - batchStartedAt);
+      if (wait > 0) await sleep(wait);
+    }
+  }
+  if (pending.length) {
+    for (const j of pending) stats[j.i].errors.push(`시간 초과로 start=${j.start}부터 못 받음`);
+  }
+  return { items, stats };
+}
+
+async function fetchKrNewsCandidatesWithStats() {
+  if (!NAVER_CLIENT_ID || !NAVER_CLIENT_SECRET) return { candidates: [], stats: [], failed: false };
+  const { items, stats } = await fetchNaverNewsAllPages(NAVER_NEWS_QUERIES);
+  const errorCount = stats.reduce((n, st) => n + st.errors.length, 0);
+  if (errorCount) console.error("네이버 뉴스 검색 일부 실패:", JSON.stringify(stats.filter((st) => st.errors.length)));
+  // 모든 검색어가 한 페이지도 못 받았으면 "뉴스 없음"이 아니라 "불러오기 실패"입니다.
+  const failed = stats.length > 0 && stats.every((st) => st.pages === 0);
 
   const seen = new Set();
+  const seenLinks = new Set();
   const candidates = [];
   for (const it of items) {
     const link = it.originallink || it.link;
@@ -1032,11 +1096,18 @@ async function fetchKrNewsCandidates() {
     if (!isWithinLookbackHours(pubDate, NEWS_LOOKBACK_HOURS)) continue;
     const title = stripHtml(it.title);
     const key = normalizeNewsTitle(title);
-    if (seen.has(key)) continue;
+    if (seen.has(key) || seenLinks.has(link)) continue;
     seen.add(key);
+    seenLinks.add(link);
     candidates.push({ title, source: trusted.name, link, pubDate: pubDate.toISOString() });
   }
-  return candidates;
+  // 정확도순으로 받아서 순서가 시간순이 아니므로, 예전(최신순)처럼 최근 기사부터 정렬합니다.
+  candidates.sort((a, b) => b.pubDate.localeCompare(a.pubDate));
+  return { candidates, stats, failed };
+}
+
+async function fetchKrNewsCandidates() {
+  return (await fetchKrNewsCandidatesWithStats()).candidates;
 }
 
 async function fetchFinnhubGeneralNews() {
@@ -1131,10 +1202,11 @@ ${listText("US", usCandidates)}
 
 // 대시보드 "뉴스" 탭용 — 국내·해외 각 최종 선별 결과를 하나의 목록으로 합쳐 반환합니다.
 async function fetchNewsCalendar() {
-  const [krCandidates, usCandidates] = await Promise.all([
-    fetchKrNewsCandidates(),
+  const [krResult, usCandidates] = await Promise.all([
+    fetchKrNewsCandidatesWithStats(),
     fetchUsNewsCandidates(),
   ]);
+  const krCandidates = krResult.candidates;
   const { kr, us } = await generateNewsSelections(krCandidates, usCandidates);
   const toEvent = (market) => (c) => ({
     date: c.pubDate.slice(0, 10),
@@ -1145,6 +1217,17 @@ async function fetchNewsCalendar() {
   });
   const events = [...kr.map(toEvent("KR")), ...us.map(toEvent("US"))];
   events.sort((a, b) => b.date.localeCompare(a.date));
+  // 네이버 검색이 통째로 실패한 날은 국내 뉴스가 조용히 비지 않도록 안내 한 줄을 맨 위에 둡니다.
+  if (krResult.failed) {
+    events.unshift({
+      date: new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10),
+      title: "국내 뉴스를 불러오지 못했습니다 (네이버 검색 오류)",
+      source: "알림",
+      link: "",
+      market: "KR",
+      notice: true,
+    });
+  }
   return events;
 }
 
@@ -1730,14 +1813,19 @@ module.exports = async function handler(req, res) {
 
   // 진단용: ?debugNewsRaw=1 로 호출하면 네이버/Finnhub에서 가져와 기계적 1차 필터(신뢰
   // 언론사·최근 36시간·중복 제거)까지만 거친 후보 목록을 확인합니다 (Claude 호출 없음,
-  // 비용 없음). 화이트리스트 도메인·검색어를 튜닝할 때 Claude 비용 없이 반복 확인하는 용도입니다.
+  // 비용 없음). naverStats에 검색어별 받은 페이지·건수·오류가 같이 나옵니다. 화이트리스트 도메인·검색어를 튜닝할 때 Claude 비용 없이 반복 확인하는 용도입니다.
+  // 2027-01-25 네이버 한도 변경 대응으로 한 번 호출에 네이버 요청이 최대 30건 나가므로
+  // (하루 5,000건 한도), 운영(CRON_SECRET 설정된 곳)에서는 인증을 요구합니다.
   if (req.query.debugNewsRaw) {
+    if (!requireCronSecret(req, res)) return;
     try {
-      const [kr, us] = await Promise.all([fetchKrNewsCandidates(), fetchUsNewsCandidates()]);
+      const [krResult, us] = await Promise.all([fetchKrNewsCandidatesWithStats(), fetchUsNewsCandidates()]);
       res.status(200).json({
         hasNaverKey: !!(NAVER_CLIENT_ID && NAVER_CLIENT_SECRET),
         hasFinnhubKey: !!FINNHUB_API_KEY,
-        kr, us,
+        naverStats: krResult.stats,
+        naverFailed: krResult.failed,
+        kr: krResult.candidates, us,
       });
     } catch (err) {
       res.status(500).json({ error: String(err) });

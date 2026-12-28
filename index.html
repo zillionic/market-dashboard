@@ -1819,7 +1819,7 @@
     el.innerHTML = events.map(e => `
       <div class="macro-cal-item">
         <span class="date mono">${formatShortKoreanDate(e.date)}</span>
-        <span class="name"><a href="${escapeHtml(safeHttpUrl(e.link))}" target="_blank" rel="noopener">${escapeHtml(e.title)}</a></span>
+        <span class="name">${e.notice ? escapeHtml(e.title) : `<a href="${escapeHtml(safeHttpUrl(e.link))}" target="_blank" rel="noopener">${escapeHtml(e.title)}</a>`}</span>
         <span class="value"><span class="period mono">${escapeHtml(e.source)}</span></span>
       </div>
     `).join("");
