@@ -2564,7 +2564,8 @@
         <div class="muted-note">${shortMd(basDdToIso(sec.baseBasDd))} 종가 대비 ${shortMd(basDdToIso(sec.basDd))} 종가 · 같은 기간 코스피 ${fmtPct(sec.compositePct)}${sec.sample ? " · <b style=\"color:var(--gold)\">미리보기 예시 숫자</b>" : ""}</div>`;
     }
 
-    const days = d.days.length ? d.days.map(day => {
+    // 일별 기록은 최신 날짜가 맨 위(내림차순). API는 날짜 오름차순으로 줍니다.
+    const days = d.days.length ? [...d.days].reverse().map(day => {
       const kr = day.krOpen ? `국내 KOSPI <span class="${signCls(day.kospiPct)}">${fmtPct(day.kospiPct)}</span> · KOSDAQ <span class="${signCls(day.kosdaqPct)}">${fmtPct(day.kosdaqPct)}</span>` : "국내 휴장";
       const us = day.usOpen ? `미국 S&amp;P <span class="${signCls(day.spPct)}">${fmtPct(day.spPct)}</span> · 나스닥 <span class="${signCls(day.nasdaqPct)}">${fmtPct(day.nasdaqPct)}</span>` : (day.usPending ? "미국 마감 전" : "미국 휴장");
       const krB = day.krBriefing ? `<div class="briefing"><h3>국내 시황</h3>${briefingListHtml(day.krBriefing)}</div>` : "";
@@ -2630,7 +2631,7 @@
       });
     }
     lines.push("", "■ 일별");
-    d.days.forEach(day => {
+    [...d.days].reverse().forEach(day => {
       lines.push(`- ${shortMd(day.date)}(${day.weekday}) KOSPI ${day.krOpen ? fmtPct(day.kospiPct) : "휴장"}, S&P ${day.usOpen ? fmtPct(day.spPct) : (day.usPending ? "마감 전" : "휴장")}`);
       strip(day.krBriefing).split("\n").filter(Boolean).forEach(l => lines.push(`  · ${l}`));
     });
