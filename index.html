@@ -466,6 +466,90 @@
   .archive-note{ font-size:12px; color: var(--gold); margin-top:2px; }
   .market-status a{ color: var(--gold); }
   .sector-empty{ font-size:13px; color: var(--ink-dim); padding:12px 0; }
+
+  /* 보기 전환 탭(오늘 시황 / 주간 요약) */
+  .view-tabs{ display:flex; gap:6px; margin: -6px 0 18px; }
+  .view-tab{
+    font: inherit; font-size:13px; font-weight:600; cursor:pointer;
+    background: var(--panel); color: var(--ink-dim); border:1px solid var(--line);
+    border-radius: 999px; padding: 6px 14px;
+  }
+  .view-tab:hover{ border-color: var(--gold); color: var(--ink); }
+  .view-tab.active{ background: rgba(var(--gold-rgb),0.15); border-color: var(--gold); color: var(--gold); }
+  body.view-weekly .daily-only{ display:none !important; }
+  body:not(.view-weekly) #weeklyView{ display:none; }
+
+  /* 넓은 패널(국내 업종 로테이션·주간 요약). .panel은 PC 폭에서 subgrid 규칙이 걸려 있어서 따로 둡니다. */
+  .wpanel{
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 22px; margin-top: 18px;
+  }
+  .wpanel-head{ display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap;
+    margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
+  .wpanel-head h2{ font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+  .wpanel-head .basis{ font-size:12.5px; color: var(--ink-dim); margin-top:4px; }
+  .sample-flag{ font-size:11.5px; font-weight:600; color: var(--gold); border:1px solid rgba(var(--gold-rgb),0.45);
+    background: rgba(var(--gold-rgb),0.12); border-radius:6px; padding:3px 8px; }
+  .muted-note{ font-size:12px; color: var(--ink-faint); line-height:1.6; margin-top:12px; }
+
+  .rot-quad{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:18px; }
+  @media (max-width: 640px){ .rot-quad{ grid-template-columns: 1fr; } }
+  .rot-box{ border-radius:8px; padding:12px; border:1px solid var(--line-soft); background: var(--panel-2); }
+  .rot-box h3{ font-size:13.5px; font-weight:700; margin-bottom:2px; }
+  .rot-box .rule{ font-size:11px; color: var(--ink-faint); margin-bottom:8px; }
+  .rot-box.lead{ border-color: rgba(var(--up-rgb),0.45); background: rgba(var(--up-rgb),0.07); }
+  .rot-box.lead h3{ color: var(--kr-up); }
+  .rot-box.improve h3{ color: var(--gold); }
+  .rot-box.improve{ border-color: rgba(var(--gold-rgb),0.4); }
+  .rot-box.fade h3{ color: var(--ink-dim); }
+  .rot-box.lag{ border-color: rgba(var(--down-rgb),0.4); background: rgba(var(--down-rgb),0.06); }
+  .rot-box.lag h3{ color: var(--kr-down); }
+  .rot-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+  .rot-chip{ font-size:12px; background: var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px 8px; white-space:nowrap; }
+  .rot-chip .v{ font-family:'JetBrains Mono', monospace; margin-left:5px; font-size:11.5px; }
+  .rot-chip .chg{ margin-left:5px; font-size:10.5px; color: var(--gold); font-weight:700; }
+  .rot-empty{ font-size:12px; color: var(--ink-faint); }
+  .rot-table-wrap{ max-height: 380px; overflow:auto; border:1px solid var(--line-soft); border-radius:8px; }
+  .rot-table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+  .rot-table th{ position:sticky; top:0; background: var(--panel-2); color: var(--ink-faint); font-weight:600;
+    font-size:11px; text-align:right; padding:8px 10px; border-bottom:1px solid var(--line); }
+  .rot-table th:first-child, .rot-table td:first-child{ text-align:left; }
+  .rot-table td{ padding:7px 10px; border-bottom:1px solid var(--line-soft); text-align:right; font-family:'JetBrains Mono', monospace; }
+  .rot-table td.name{ font-family:inherit; }
+  .rot-table td.cat{ font-family:inherit; font-weight:600; }
+  .cat-주도{ color: var(--kr-up); } .cat-개선{ color: var(--gold); } .cat-둔화{ color: var(--ink-dim); } .cat-소외{ color: var(--kr-down); }
+
+  /* 주간 요약 */
+  .wk-controls{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .wk-controls select, .wk-btn{
+    font-family:inherit; font-size:12.5px; background: var(--panel-2); color: var(--ink);
+    border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer;
+  }
+  .wk-controls select:hover, .wk-btn:hover{ border-color: var(--gold); }
+  .wk-cards{ display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin-bottom:18px; }
+  .wk-card{ background: var(--panel-2); border:1px solid var(--line-soft); border-radius:8px; padding:12px 14px; }
+  .wk-card .name{ font-size:12px; color: var(--ink-dim); margin-bottom:6px; }
+  .wk-card .pct{ font-size:21px; font-weight:700; font-family:'JetBrains Mono', monospace; }
+  .wk-card .close{ font-size:12px; color: var(--ink-faint); margin-top:4px; font-family:'JetBrains Mono', monospace; }
+  .wk-section{ margin-top:22px; }
+  .wk-section > h3{ font-size:14.5px; font-weight:700; margin-bottom:10px; }
+  .wk-two{ display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  @media (max-width: 640px){ .wk-two{ grid-template-columns: 1fr; } }
+  .wk-list{ display:flex; flex-direction:column; gap:6px; }
+  .wk-row{ display:flex; justify-content:space-between; gap:10px; background: var(--panel-2); border:1px solid var(--line-soft);
+    border-radius:7px; padding:7px 12px; font-size:12.5px; }
+  .wk-row .r{ font-family:'JetBrains Mono', monospace; white-space:nowrap; }
+  .wk-row .x{ color: var(--ink-faint); margin-left:6px; font-size:11.5px; }
+  .wk-day{ border:1px solid var(--line-soft); border-radius:8px; padding:12px 14px; margin-bottom:10px; background: var(--panel-2); }
+  .wk-day-head{ display:flex; flex-wrap:wrap; gap:6px 14px; align-items:baseline; margin-bottom:8px; }
+  .wk-day-head .d{ font-weight:700; font-size:13.5px; }
+  .wk-day-head .m{ font-size:12px; font-family:'JetBrains Mono', monospace; color: var(--ink-dim); }
+  .wk-day .briefing{ margin-top:6px; }
+  .wk-day .briefing h3{ font-size:12px; }
+  .wk-news{ margin-top:8px; display:flex; flex-direction:column; gap:3px; font-size:12px; }
+  .wk-news a{ color: var(--ink); text-decoration:none; }
+  .wk-news a:hover{ color: var(--gold); text-decoration:underline; }
+  .wk-news .src{ color: var(--ink-faint); margin-left:6px; }
 </style>
 </head>
 <body>
@@ -497,11 +581,16 @@
     </div>
   </header>
 
+  <nav class="view-tabs" aria-label="보기 전환">
+    <button type="button" class="view-tab" data-view="daily" onclick="setView('daily')">오늘 시황</button>
+    <button type="button" class="view-tab" data-view="weekly" onclick="setView('weekly')">주간 요약</button>
+  </nav>
+
   <div class="ticker-wrap">
     <section class="ticker" id="ticker"></section>
   </div>
 
-  <section class="macro-calendar" id="macroCalendar">
+  <section class="macro-calendar daily-only" id="macroCalendar">
     <div class="macro-cal-head">
       <span class="eyebrow">Calendar</span>
     </div>
@@ -551,7 +640,7 @@
     </div>
   </section>
 
-  <main class="grid">
+  <main class="grid daily-only">
 
     <section class="panel">
       <div class="panel-head" style="display:flex; justify-content:space-between; align-items:flex-end;">
@@ -615,6 +704,35 @@
     </section>
 
   </main>
+
+  <!-- 국내 업종 로테이션: 코스피 업종을 코스피 대비 초과수익(1주·1달)으로 네 칸에 나눠 봅니다. 데이터는 /api/kr-sectors?view=rotation -->
+  <section class="wpanel daily-only" id="krRotationPanel">
+    <div class="wpanel-head">
+      <div>
+        <span class="eyebrow">Korea Sector Rotation</span>
+        <h2>국내 업종 로테이션</h2>
+        <div class="basis" id="krRotationBasis">불러오는 중…</div>
+      </div>
+      <span class="sample-flag" id="krRotationSample" hidden>미리보기 예시 숫자</span>
+    </div>
+    <div id="krRotationBody"></div>
+  </section>
+
+  <!-- 주간 요약(MP회의 준비용). 데이터는 /api/briefing?weekly=1&week=YYYY-MM-DD -->
+  <section class="wpanel" id="weeklyView">
+    <div class="wpanel-head">
+      <div>
+        <span class="eyebrow">Weekly Summary</span>
+        <h2>주간 요약 <span id="wkTitleRange"></span></h2>
+        <div class="basis" id="wkBasis">불러오는 중…</div>
+      </div>
+      <div class="wk-controls">
+        <select id="wkSelect" aria-label="주 선택" onchange="loadWeekly(this.value)"></select>
+        <button type="button" class="wk-btn" id="wkCopyBtn" onclick="copyWeeklyText()">텍스트로 복사</button>
+      </div>
+    </div>
+    <div id="wkBody"></div>
+  </section>
 
   <footer>
     <p id="footerSources"></p>
@@ -2222,17 +2340,287 @@
   }
 
   /* ============================================================
+     4-b. 국내 업종 로테이션 · 주간 요약 탭
+     ------------------------------------------------------------
+     - 로테이션: /api/kr-sectors?view=rotation[&basDd=YYYYMMDD]. 코스피 업종을 코스피 대비
+       초과수익(1주·1달 부호)으로 주도/개선/둔화/소외 네 칸에 나눕니다. 서버가 하루 한 번 계산해
+       캐시하므로 60초 자동 갱신에는 넣지 않았습니다. 지난 기록(?date=)을 보면 그 기록의 국내 장
+       날짜 기준으로 다시 계산합니다.
+     - 주간 요약: /api/briefing?weekly=1&week=YYYY-MM-DD. ?view=weekly 로 바로 열 수 있습니다.
+     ============================================================ */
+  const ROTATION_API = "/api/kr-sectors?view=rotation";
+  const WEEKLY_API = "/api/briefing?weekly=1";
+  const ROT_CATS = [
+    { key: "주도", cls: "lead", rule: "1주·1달 모두 코스피보다 강함" },
+    { key: "개선", cls: "improve", rule: "1달은 약했지만 최근 1주 강해짐" },
+    { key: "둔화", cls: "fade", rule: "1달은 강했지만 최근 1주 약해짐" },
+    { key: "소외", cls: "lag", rule: "1주·1달 모두 코스피보다 약함" },
+  ];
+  let CURRENT_VIEW = new URLSearchParams(location.search).get("view") === "weekly" ? "weekly" : "daily";
+  let WEEKLY_DATA = null;
+  let weeklyLoadedFor = undefined;
+
+  function basDdToIso(b){ return b ? `${b.slice(0,4)}-${b.slice(4,6)}-${b.slice(6,8)}` : ""; }
+  function signCls(v){ return v > 0 ? "up-kr" : v < 0 ? "down-kr" : ""; }
+  function fmtPct(v, digits = 2){
+    if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+    return `${v > 0 ? "+" : ""}${v.toFixed(digits)}%`;
+  }
+  function fmtPp(v){
+    if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+    return `${v > 0 ? "+" : ""}${v.toFixed(1)}`;
+  }
+  // 크론이 만든 시황 문장은 <strong>과 <br>만 씁니다. 그 둘만 살리고 나머지는 글자로 보여줍니다.
+  function safeBriefingHtml(text){
+    return escapeHtml(text || "")
+      .replace(/&lt;(\/?)strong&gt;/gi, "<$1strong>")
+      .replace(/&lt;br\s*\/?&gt;/gi, "<br>");
+  }
+  function briefingListHtml(text){
+    const lines = safeBriefingHtml(text).split(/<br>/i).map(s => s.trim()).filter(Boolean);
+    return lines.length ? `<ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul>` : "";
+  }
+
+  function rotationHtml(rot, { compact = false } = {}){
+    const sectors = Array.isArray(rot.sectors) ? rot.sectors : [];
+    const quad = ROT_CATS.map(c => {
+      const items = sectors.filter(s => s.category === c.key);
+      const chips = items.length
+        ? items.map(s => {
+            const chg = s.changed && s.prevCategory ? `<span class="chg" title="전날 ${escapeHtml(s.prevCategory)}">← ${escapeHtml(s.prevCategory)}</span>` : "";
+            return `<span class="rot-chip">${escapeHtml(s.name)}<span class="v ${signCls(s.excess.w1)}">${fmtPp(s.excess.w1)}</span>${chg}</span>`;
+          }).join("")
+        : `<span class="rot-empty">해당 업종 없음</span>`;
+      return `<div class="rot-box ${c.cls}"><h3>${c.key} <span class="mono" style="font-size:12px;font-weight:500;color:var(--ink-faint)">${items.length}</span></h3><div class="rule">${c.rule}</div><div class="rot-chips">${chips}</div></div>`;
+    }).join("");
+    const rows = sectors.map(s => `
+      <tr>
+        <td class="name">${escapeHtml(s.name)}</td>
+        <td class="${signCls(s.excess.d1)}">${fmtPp(s.excess.d1)}</td>
+        <td class="${signCls(s.excess.w1)}">${fmtPp(s.excess.w1)}</td>
+        <td class="${signCls(s.excess.m1)}">${fmtPp(s.excess.m1)}</td>
+        <td>${fmtPp(s.score)}</td>
+        <td class="cat cat-${s.category}">${s.category}${s.changed && s.prevCategory ? ` <span style="font-weight:400;color:var(--ink-faint)">(←${escapeHtml(s.prevCategory)})</span>` : ""}</td>
+      </tr>`).join("");
+    const table = compact ? "" : `
+      <div class="sub">업종별 코스피 대비 초과수익(%p) · 점수 높은 순</div>
+      <div class="rot-table-wrap"><table class="rot-table">
+        <thead><tr><th>업종</th><th>1일</th><th>1주</th><th>1달</th><th>점수</th><th>구분</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>`;
+    const c = rot.composite || {};
+    const compLine = c.ret ? `코스피 자체 등락: 1일 ${fmtPct(c.ret.d1)} · 1주 ${fmtPct(c.ret.w1)} · 1달 ${fmtPct(c.ret.m1)}. ` : "";
+    return `<div class="rot-quad">${quad}</div>${table}
+      <div class="muted-note">${compLine}칩 옆 숫자는 1주 초과수익(%p), "← 둔화"처럼 붙은 표시는 전날과 구분이 바뀐 업종입니다. ${escapeHtml(rot.method || "")}</div>`;
+  }
+
+  async function fetchRotation(basDd){
+    const url = basDd ? `${ROTATION_API}&basDd=${encodeURIComponent(basDd)}` : ROTATION_API;
+    const res = await fetch(url);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `업종 로테이션 조회 실패 (${res.status})`);
+    return json;
+  }
+
+  async function loadRotationPanel(){
+    const basisEl = document.getElementById("krRotationBasis");
+    const bodyEl = document.getElementById("krRotationBody");
+    const sampleEl = document.getElementById("krRotationSample");
+    if (!basisEl || !bodyEl) return;
+    const basDd = ARCHIVE_ENTRY && ARCHIVE_ENTRY.krDate ? ARCHIVE_ENTRY.krDate.replace(/-/g, "") : "";
+    try {
+      const rot = await fetchRotation(basDd);
+      basisEl.textContent = `코스피 업종 ${rot.sectors.length}개 · 코스피 대비 초과수익 (${shortMd(basDdToIso(rot.basDd))} 장 기준)`;
+      if (sampleEl) sampleEl.hidden = !rot.sample;
+      bodyEl.innerHTML = rotationHtml(rot);
+    } catch (err) {
+      basisEl.textContent = "업종 로테이션을 불러오지 못했어요.";
+      bodyEl.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  function setView(view){
+    CURRENT_VIEW = view === "weekly" ? "weekly" : "daily";
+    document.body.classList.toggle("view-weekly", CURRENT_VIEW === "weekly");
+    document.querySelectorAll(".view-tab").forEach(b => b.classList.toggle("active", b.dataset.view === CURRENT_VIEW));
+    const params = new URLSearchParams(location.search);
+    if (CURRENT_VIEW === "weekly") params.set("view", "weekly"); else params.delete("view");
+    const qs = params.toString();
+    history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
+    if (CURRENT_VIEW === "weekly" && weeklyLoadedFor === undefined) {
+      loadWeekly(new URLSearchParams(location.search).get("week") || "");
+    }
+  }
+
+  // 최근 8주 월요일 목록(이번 주 포함). 값이 ""이면 "가장 최근 장이 있는 주".
+  function fillWeekSelect(currentStart){
+    const sel = document.getElementById("wkSelect");
+    if (!sel) return;
+    const today = new Date();
+    const dow = today.getDay();
+    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (dow === 0 ? 6 : dow - 1));
+    const opts = [];
+    for (let i = 0; i < 8; i++) {
+      const m = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7 * i);
+      const s = new Date(m.getFullYear(), m.getMonth(), m.getDate() + 6);
+      const iso = `${m.getFullYear()}-${String(m.getMonth()+1).padStart(2,"0")}-${String(m.getDate()).padStart(2,"0")}`;
+      opts.push(`<option value="${iso}">${m.getMonth()+1}/${m.getDate()}~${s.getMonth()+1}/${s.getDate()}${i === 0 ? " (이번 주)" : ""}</option>`);
+    }
+    sel.innerHTML = opts.join("");
+    if (currentStart) sel.value = currentStart;
+  }
+
+  async function loadWeekly(week){
+    const body = document.getElementById("wkBody");
+    const basis = document.getElementById("wkBasis");
+    if (!body) return;
+    weeklyLoadedFor = week || "";
+    body.innerHTML = `<div class="sector-empty">주간 요약을 불러오는 중…</div>`;
+    try {
+      const res = await fetch(week ? `${WEEKLY_API}&week=${encodeURIComponent(week)}` : WEEKLY_API);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `주간 요약 조회 실패 (${res.status})`);
+      WEEKLY_DATA = data;
+      fillWeekSelect(data.week.start);
+      if (week) {
+        const params = new URLSearchParams(location.search);
+        params.set("week", week); params.set("view", "weekly");
+        history.replaceState(null, "", `?${params.toString()}`);
+      }
+      document.getElementById("wkTitleRange").textContent = data.week.label;
+      const parts = [];
+      if (data.krLastDate) parts.push(`국내 ${shortMd(data.krLastDate)}`);
+      if (data.usLastDate) parts.push(`미국 ${shortMd(data.usLastDate)}`);
+      basis.textContent = parts.length ? `${parts.join(" · ")} 장까지 반영${data.isCurrentWeek ? " (이번 주 진행 중)" : ""}` : "이 주에는 아직 끝난 장이 없어요.";
+      body.innerHTML = weeklyHtml(data);
+      loadWeeklyRotation(data);
+    } catch (err) {
+      basis.textContent = "주간 요약을 불러오지 못했어요.";
+      body.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  function weeklyHtml(d){
+    const cards = d.indices.map(i => {
+      const close = i.close === null ? "–" : (i.key === "usdkrw" ? `${i.close.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}원` : i.close.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+      return `<div class="wk-card"><div class="name">${escapeHtml(i.label)}</div>
+        <div class="pct ${signCls(i.weekPct)}">${i.error ? "–" : fmtPct(i.weekPct)}</div>
+        <div class="close">${i.error ? "불러오지 못함" : `${close}${i.lastDate ? ` · ${shortMd(i.lastDate)}` : ""}`}</div></div>`;
+    }).join("");
+
+    const sec = d.sectors || {};
+    let sectorHtml;
+    if (sec.error) {
+      sectorHtml = `<div class="sector-empty">${escapeHtml(sec.error)}</div>`;
+    } else {
+      const row = (s) => `<div class="wk-row"><span>${escapeHtml(s.name)}</span><span class="r"><span class="${signCls(s.pct)}">${fmtPct(s.pct)}</span><span class="x">코스피 대비 ${fmtPp(s.excess)}%p</span></span></div>`;
+      sectorHtml = `
+        <div class="wk-two">
+          <div><div class="sub">상위 5</div><div class="wk-list">${sec.top5.map(row).join("")}</div></div>
+          <div><div class="sub">하위 5</div><div class="wk-list">${sec.bottom5.map(row).join("")}</div></div>
+        </div>
+        <div class="muted-note">${shortMd(basDdToIso(sec.baseBasDd))} 종가 대비 ${shortMd(basDdToIso(sec.basDd))} 종가 · 같은 기간 코스피 ${fmtPct(sec.compositePct)}${sec.sample ? " · <b style=\"color:var(--gold)\">미리보기 예시 숫자</b>" : ""}</div>`;
+    }
+
+    const days = d.days.length ? d.days.map(day => {
+      const kr = day.krOpen ? `국내 KOSPI <span class="${signCls(day.kospiPct)}">${fmtPct(day.kospiPct)}</span> · KOSDAQ <span class="${signCls(day.kosdaqPct)}">${fmtPct(day.kosdaqPct)}</span>` : "국내 휴장";
+      const us = day.usOpen ? `미국 S&amp;P <span class="${signCls(day.spPct)}">${fmtPct(day.spPct)}</span> · 나스닥 <span class="${signCls(day.nasdaqPct)}">${fmtPct(day.nasdaqPct)}</span>` : (day.usPending ? "미국 마감 전" : "미국 휴장");
+      const krB = day.krBriefing ? `<div class="briefing"><h3>국내 시황</h3>${briefingListHtml(day.krBriefing)}</div>` : "";
+      const usB = day.usBriefing ? `<div class="briefing"><h3>미국 시황</h3>${briefingListHtml(day.usBriefing)}</div>` : "";
+      const news = day.news.length ? `<div class="wk-news">${day.news.map(n => `<div>· <a href="${escapeHtml(safeHttpUrl(n.link || ""))}" target="_blank" rel="noopener">${escapeHtml(n.title || "")}</a><span class="src">${escapeHtml(n.source || "")}</span></div>`).join("")}</div>` : "";
+      const none = !krB && !usB ? `<div class="muted-note" style="margin-top:4px">이 날 장 기록이 저장돼 있지 않아요(기록은 12/24부터 쌓였어요).</div>` : "";
+      return `<div class="wk-day"><div class="wk-day-head"><span class="d">${shortMd(day.date)}(${day.weekday})</span><span class="m">${kr}</span><span class="m">${us}</span></div>${krB}${usB}${news}${none}</div>`;
+    }).join("") : `<div class="sector-empty">이 주에는 아직 끝난 장이 없어요.</div>`;
+
+    let upcoming = "";
+    if (d.upcoming && !d.upcoming.unavailable && (d.upcoming.macro.length || d.upcoming.earnings.length)) {
+      const mac = d.upcoming.macro.map(e => `<div class="wk-row"><span>${escapeHtml(e.name)}${e.period ? ` <span class="x">${escapeHtml(e.period)}</span>` : ""}</span><span class="r">${shortMd(e.date)}</span></div>`).join("") || `<div class="rot-empty">예정 없음</div>`;
+      const ern = d.upcoming.earnings.map(e => `<div class="wk-row"><span>${escapeHtml(e.name)} <span class="x">${escapeHtml(e.symbol || "")}</span></span><span class="r">${shortMd(e.date)}</span></div>`).join("") || `<div class="rot-empty">예정 없음</div>`;
+      upcoming = `<div class="wk-section"><h3>남은 일정</h3><div class="wk-two">
+        <div><div class="sub">매크로 발표</div><div class="wk-list">${mac}</div></div>
+        <div><div class="sub">미국 주요 실적</div><div class="wk-list">${ern}</div></div></div></div>`;
+    }
+
+    return `
+      <div class="wk-cards">${cards}</div>
+      <div class="muted-note" style="margin-top:-8px">주간 등락은 직전 주 마지막 종가 대비입니다. 지수 숫자는 Yahoo Finance 일봉 기준이에요.</div>
+      <div class="wk-section"><h3>코스피 업종 주간 등락</h3>${sectorHtml}</div>
+      <div class="wk-section"><h3>주말 기준 업종 로테이션 <span class="mono" id="wkRotBasis" style="font-size:12px;font-weight:500;color:var(--ink-faint)"></span></h3><div id="wkRotation"><div class="sector-empty">불러오는 중…</div></div></div>
+      <div class="wk-section"><h3>일별 기록</h3>${days}</div>
+      ${upcoming}
+      <div class="muted-note">외국인·기관 수급은 아직 대시보드에 데이터가 없어 이 요약에서 빠져 있어요.${d.archiveSample ? " 일별 시황 글은 미리보기용 예시예요." : ""}</div>`;
+  }
+
+  async function loadWeeklyRotation(d){
+    const el = document.getElementById("wkRotation");
+    const basisEl = document.getElementById("wkRotBasis");
+    if (!el) return;
+    const basDd = d.sectors && d.sectors.basDd ? d.sectors.basDd : (d.krLastDate || "").replace(/-/g, "");
+    if (!basDd) { el.innerHTML = `<div class="sector-empty">이 주에는 국내 장 기록이 없어요.</div>`; return; }
+    try {
+      const rot = await fetchRotation(basDd);
+      if (WEEKLY_DATA !== d) return; // 그사이 다른 주를 골랐으면 버립니다
+      d._rotation = rot;
+      if (basisEl) basisEl.textContent = `(${shortMd(basDdToIso(rot.basDd))} 장 기준${rot.sample ? " · 미리보기 예시 숫자" : ""})`;
+      el.innerHTML = rotationHtml(rot, { compact: true });
+    } catch (err) {
+      el.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  // MP회의 자료에 붙여 넣기 좋은 글로 만들어 클립보드에 복사합니다.
+  function weeklyPlainText(d){
+    const strip = (t) => String(t || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").trim();
+    const lines = [`[주간 요약 ${d.week.label}]`, ""];
+    lines.push("■ 지수 주간 등락");
+    d.indices.forEach(i => { if (!i.error) lines.push(`- ${i.label}: ${fmtPct(i.weekPct)}`); });
+    const sec = d.sectors || {};
+    if (!sec.error && sec.top5) {
+      lines.push("", `■ 코스피 업종 주간 등락 (코스피 ${fmtPct(sec.compositePct)})`);
+      lines.push(`- 상위: ${sec.top5.map(s => `${s.name} ${fmtPct(s.pct)}`).join(", ")}`);
+      lines.push(`- 하위: ${sec.bottom5.map(s => `${s.name} ${fmtPct(s.pct)}`).join(", ")}`);
+    }
+    if (d._rotation) {
+      lines.push("", `■ 업종 로테이션 (${shortMd(basDdToIso(d._rotation.basDd))} 장 기준)`);
+      ROT_CATS.forEach(c => {
+        const names = d._rotation.sectors.filter(s => s.category === c.key).map(s => s.name);
+        lines.push(`- ${c.key}: ${names.length ? names.join(", ") : "없음"}`);
+      });
+    }
+    lines.push("", "■ 일별");
+    d.days.forEach(day => {
+      lines.push(`- ${shortMd(day.date)}(${day.weekday}) KOSPI ${day.krOpen ? fmtPct(day.kospiPct) : "휴장"}, S&P ${day.usOpen ? fmtPct(day.spPct) : (day.usPending ? "마감 전" : "휴장")}`);
+      strip(day.krBriefing).split("\n").filter(Boolean).forEach(l => lines.push(`  · ${l}`));
+    });
+    return lines.join("\n");
+  }
+
+  async function copyWeeklyText(){
+    const btn = document.getElementById("wkCopyBtn");
+    if (!WEEKLY_DATA || !btn) return;
+    try {
+      await navigator.clipboard.writeText(weeklyPlainText(WEEKLY_DATA));
+      btn.textContent = "복사했어요";
+    } catch (err) {
+      btn.textContent = "복사 실패";
+    }
+    setTimeout(() => { btn.textContent = "텍스트로 복사"; }, 1800);
+  }
+
+  /* ============================================================
      5. 초기 실행
      ============================================================ */
   (async function init(){
     let savedTheme = "dark";
     try { savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "dark"; } catch(err) { /* 프라이빗 브라우징 등으로 접근 실패해도 기본값(다크)으로 진행 */ }
     applyTheme(savedTheme);
+    setView(CURRENT_VIEW); // 주간 요약으로 열었으면 오늘 화면을 먼저 숨기고 주간 데이터를 바로 부릅니다.
     if (ARCHIVE_DATE) {
       const entry = await fetchArchiveEntry(ARCHIVE_DATE);
       if (entry) { ARCHIVE_ENTRY = entry; applyArchiveEntry(entry); }
       else archiveNoticeText = `${ARCHIVE_DATE} 기록을 찾지 못해 오늘 화면을 보여드려요.`;
     }
+    loadRotationPanel(); // 기다리지 않음 — 서버가 하루 단위로 캐시합니다.
     populateArchiveSelect(); // 기다리지 않음 — 목록이 늦게 와도 화면은 먼저 그립니다.
     if(USE_LIVE_API && !ARCHIVE_ENTRY){ await fetchLiveData(); }
     restoreSelectedTrend();

@@ -36,26 +36,13 @@
 // -----------------------------------------------------------------------------
 
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
+const { isCompositeOrSizeIndex, fetchSectorHistory, buildRotation } = require("../lib/krxSectors");
+const { isPreviewEnv, sampleSectorHistory } = require("../lib/previewFixture");
 
 const ENDPOINTS = {
   KOSPI: "https://data-dbg.krx.co.kr/svc/apis/idx/kospi_dd_trd",
   KOSDAQ: "https://data-dbg.krx.co.kr/svc/apis/idx/kosdaq_dd_trd",
 };
-
-// 코스피/코스닥 "종합지수"·"규모별 지수"는 업종이 아니므로 순위 계산에서 제외합니다.
-// KRX 응답을 실제로 받아본 뒤 이름이 다르면 이 목록을 그에 맞게 다듬어주세요.
-const EXCLUDE_NAME_KEYWORDS = [
-  "코스피", "코스닥", // 종합지수 자체 (정확히 이 이름인 행만 아래에서 별도 처리)
-  "대형주", "중형주", "소형주",
-  "200", "100", "50", "150",
-  "고배당", "배당성장", "우량기업",
-];
-
-function isCompositeOrSizeIndex(name) {
-  const trimmed = name.trim();
-  if (trimmed === "코스피" || trimmed === "코스닥") return true;
-  return EXCLUDE_NAME_KEYWORDS.some((kw) => trimmed.includes(kw));
-}
 
 function toBasDd(d) {
   const y = d.getFullYear();
@@ -103,7 +90,49 @@ async function fetchForDate(endpoint, basDd, authKey) {
   return data.OutBlock_1 || [];
 }
 
+// 업종 로테이션 (?view=rotation[&market=KOSPI][&basDd=YYYYMMDD]) — 계산 규칙은 lib/krxSectors.js 참고.
+// basDd를 주면 그 장 기준(지난 기록 화면·주간 요약용), 없으면 마감된 가장 최근 장 기준입니다.
+async function handleRotation(req, res) {
+  const market = (req.query.market || "KOSPI").toUpperCase();
+  if (!["KOSPI", "KOSDAQ"].includes(market)) {
+    res.status(400).json({ error: "market은 KOSPI 또는 KOSDAQ 이어야 합니다." });
+    return;
+  }
+  const basDd = req.query.basDd;
+  if (basDd !== undefined && !/^\d{8}$/.test(basDd)) {
+    res.status(400).json({ error: "basDd는 YYYYMMDD 형식이어야 합니다." });
+    return;
+  }
+  const AUTH_KEY = process.env.KRX_AUTH_KEY;
+  try {
+    let history, sample = false;
+    if (AUTH_KEY) {
+      history = await fetchSectorHistory({ market, anchorBasDd: basDd, authKey: AUTH_KEY });
+    } else if (isPreviewEnv() && market === "KOSPI") {
+      history = sampleSectorHistory(basDd);
+      sample = true;
+    } else {
+      res.status(500).json({ error: "KRX_AUTH_KEY 환경변수가 설정되지 않았습니다." });
+      return;
+    }
+    const rotation = buildRotation(history.days, market);
+    if (!rotation) {
+      res.status(404).json({ error: "업종 데이터를 찾지 못했습니다.", tried: history.tried, errors: history.errors });
+      return;
+    }
+    // 하루치 데이터가 일부 빠진 채로(일시 오류) 오래 캐시되지 않게, 1개월 계산에 필요한 21거래일이 안 되면 짧게만 캐시합니다.
+    const complete = history.days.length >= 22 && !history.errors;
+    const cache = !complete ? "s-maxage=300" : basDd ? "s-maxage=86400" : "s-maxage=3600, stale-while-revalidate=600";
+    res.setHeader("Cache-Control", cache);
+    res.status(200).json({ ...rotation, sample, fetchErrors: history.errors, updatedAt: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+}
+
 module.exports = async function handler(req, res) {
+  if (req.query.view === "rotation") return handleRotation(req, res);
+
   const AUTH_KEY = process.env.KRX_AUTH_KEY;
   if (!AUTH_KEY) {
     res.status(500).json({ error: "KRX_AUTH_KEY 환경변수가 설정되지 않았습니다." });
