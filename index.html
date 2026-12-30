@@ -476,6 +476,10 @@
   }
   .view-tab:hover{ border-color: var(--gold); color: var(--ink); }
   .view-tab.active{ background: rgba(var(--gold-rgb),0.15); border-color: var(--gold); color: var(--gold); }
+  /* 위쪽 보기 탭 세 개(오늘 시황 · 수급 · 주간 요약)는 같은 너비·높이로 고정. 수급 탭 안의 시장 버튼은 해당 없음. */
+  .view-tabs > .view-tab{ box-sizing:border-box; width:96px; height:32px; padding:0 8px;
+    display:inline-flex; align-items:center; justify-content:center; white-space:nowrap; }
+  @media (max-width: 480px){ .view-tabs > .view-tab{ width:80px; font-size:12.5px; } }
   /* 외부 대시보드 바로가기(EG·막네). 탭 줄 오른쪽 끝, 두 칩은 같은 크기로 고정. */
   .view-tabs{ align-items:center; }
   .ext-links{ display:flex; gap:6px; margin-left:auto; }
