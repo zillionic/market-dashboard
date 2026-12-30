@@ -319,7 +319,7 @@
     ctx.clearRect(0, 0, W, CANVAS_H);
 
     // 달 (moon) — 오른쪽 위 점수 옆에 작게
-    drawMoon(W - 190, 10, MOON_COLOR[th]);
+    if (W >= 640) drawMoon(W - 190, 10, MOON_COLOR[th]); // 좁은 화면에선 안내 문구와 겹쳐서 생략
 
     // 바닥선과 바닥 점
     ctx.fillStyle = GROUND_COLOR[th];
@@ -370,11 +370,15 @@
       ctx.textAlign = "center";
       ctx.fillStyle = dim;
       ctx.font = "600 13px 'JetBrains Mono', Pretendard, monospace";
-      const msg = state === "ready" ? "클릭 또는 ↑ 로 시작" : "GAME OVER";
+      const touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches; // 폰·태블릿
+      const msg = state === "ready" ? (touch ? "탭해서 시작" : "클릭 또는 ↑ 로 시작") : "GAME OVER";
       ctx.fillText(msg, W / 2, 26);
       ctx.font = "500 11px Pretendard, sans-serif";
       ctx.fillStyle = faint;
-      ctx.fillText(state === "ready" ? "점프: 클릭 · ↑ · 스페이스   닫기: Esc" : "클릭 또는 ↑ 로 다시 시작   닫기: Esc", W / 2, 46);
+      const sub = touch
+        ? (state === "ready" ? "점프: 화면 탭 (길게 누르면 높이)   닫기: ×" : "탭해서 다시 시작   닫기: ×")
+        : (state === "ready" ? "점프: 클릭 · ↑ · 스페이스   닫기: Esc" : "클릭 또는 ↑ 로 다시 시작   닫기: Esc");
+      ctx.fillText(sub, W / 2, 46);
     }
   }
 
