@@ -609,6 +609,15 @@
     .flow-total .lbl{ font-size:10.5px; }
     .flow-total .val{ font-size:14px; }
   }
+  /* 아이폰 폭: 합계 세 칸은 한 줄씩(이름 왼쪽·금액 오른쪽), 패널 여백도 줄입니다. */
+  @media (max-width: 480px){
+    #krFlowsPanel{ padding:16px 14px; }
+    .flow-totals{ grid-template-columns: minmax(0, 1fr); gap:6px; }
+    .flow-total{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:8px 12px; }
+    .flow-total .lbl{ font-size:12px; }
+    .flow-total .val{ margin-top:0; font-size:15px; white-space:nowrap; }
+    .flow-box{ padding:10px; }
+  }
   .flow-cols .cap{ font-size:11px; color: var(--ink-faint); margin-bottom:4px; }
   .flow-list{ list-style:none; margin:0; padding:0; }
   .flow-list li{ display:flex; justify-content:space-between; align-items:baseline; gap:6px; font-size:12.5px;
