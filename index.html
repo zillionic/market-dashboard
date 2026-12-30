@@ -1503,8 +1503,8 @@
       t.value = `${r.actual.toFixed(2)}%`;
       if (Number.isFinite(r.change)) {
         const bp = Math.round(r.change * 100);
-        t.delta = `${bp >= 0 ? "▲" : "▼"}${Math.abs(bp)}bp`;
-        t.cls = bp >= 0 ? "up-us" : "down-us";
+        t.delta = bp === 0 ? "0bp" : `${bp > 0 ? "▲" : "▼"}${Math.abs(bp)}bp`;
+        t.cls = bp > 0 ? "up-us" : bp < 0 ? "down-us" : "";
       }
     });
   }
