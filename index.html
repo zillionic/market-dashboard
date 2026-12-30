@@ -501,8 +501,10 @@
   .view-tabs > .view-tab{ box-sizing:border-box; width:96px; height:32px; padding:0 8px;
     display:inline-flex; align-items:center; justify-content:center; white-space:nowrap; }
   @media (max-width: 480px){ .view-tabs > .view-tab{ width:80px; font-size:12.5px; } }
-  /* 외부 대시보드 바로가기(EG·막네). 탭 줄 오른쪽 끝, 두 칩은 같은 크기로 고정. */
-  .view-tabs{ align-items:center; }
+  /* 외부 대시보드 바로가기(AI DC·EG·막네). 탭 줄 오른쪽 끝, 칩은 모두 같은 크기로 고정.
+     공간이 모자라면 칩 묶음만 다음 줄 오른쪽으로 내려가게 줄바꿈을 허용합니다. */
+  .view-tabs{ align-items:center; flex-wrap:wrap; row-gap:8px; }
+  .view-tabs > .view-tab{ flex:none; }
   .ext-links{ display:flex; gap:6px; margin-left:auto; }
   .ext-link{
     position:relative; box-sizing:border-box;
@@ -511,7 +513,7 @@
     font-family:'Pretendard', -apple-system, sans-serif; font-size:13px; font-weight:600;
     letter-spacing:-0.01em; white-space:nowrap; text-decoration:none;
     background: var(--panel); color: var(--ink-dim); border:1px solid var(--line);
-    border-radius:999px; transition:.15s ease;
+    border-radius:999px; transition:.15s ease; flex:none;
   }
   .ext-link svg{ width:15px; height:15px; flex:none; stroke: var(--gold); }
   .ext-link:hover{ border-color: var(--gold); color: var(--ink); background: rgba(var(--gold-rgb),0.08); }
@@ -526,8 +528,8 @@
     opacity:0; transform: translateY(-2px); transition: opacity .15s ease, transform .15s ease;
   }
   .ext-link:hover::after, .ext-link:focus-visible::after{ opacity:1; transform:none; }
-  /* 좁은 화면: 라벨은 숨기고 같은 크기의 둥근 아이콘 버튼만 */
-  @media (max-width: 480px){
+  /* 좁은 화면(탭 3개 + 라벨 칩 3개가 한 줄에 안 들어가는 폭): 라벨은 숨기고 같은 크기의 둥근 아이콘 버튼만 */
+  @media (max-width: 720px){
     .ext-link{ width:32px; padding:0; }
     .ext-link .ext-label{ display:none; }
   }
@@ -672,6 +674,11 @@
     <button type="button" class="view-tab" data-view="flows" onclick="setView('flows')">수급</button>
     <button type="button" class="view-tab" data-view="weekly" onclick="setView('weekly')">주간 요약</button>
     <div class="ext-links">
+      <a class="ext-link" href="https://tools.bepresearch.com/datacenter/" target="_blank" rel="noopener noreferrer"
+         data-tip="AI 데이터센터 밸류체인" aria-label="AI 데이터센터 밸류체인 새 탭에서 열기">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01M12 6.5h4M12 17.5h4"/></svg>
+        <span class="ext-label">AI DC</span>
+      </a>
       <a class="ext-link" href="https://tudoryoon.github.io/EG_Dashboard/#/daily-briefing" target="_blank" rel="noopener noreferrer"
          data-tip="EG 대시보드 · 해외 데이터" aria-label="EG 대시보드 (해외 데이터) 새 탭에서 열기">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg>
