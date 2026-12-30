@@ -166,6 +166,7 @@ async function handleFlows(req, res) {
     // 지난 장 자료는 바뀌지 않아 길게, 최근 장은 30분, 일부가 빠졌으면 5분만 캐시합니다.
     const cache = !complete ? "s-maxage=300" : basDd ? "s-maxage=86400" : "s-maxage=1800, stale-while-revalidate=600";
     res.setHeader("Cache-Control", cache);
+    if (req.query.probeOnly) { res.setHeader("Cache-Control", "no-store"); res.status(200).json({ basDd: flows.basDd, complete }); return; } // [임시 측정용]
     res.status(200).json({ ...flows, updatedAt: new Date().toISOString() });
   } catch (err) {
     res.status(500).json({ error: String(err) });
