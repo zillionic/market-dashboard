@@ -18,15 +18,15 @@
 
   const SECRET = "moon";
   const HI_KEY = "moonGameHi";
-  const CANVAS_H = 96;          // 게임 화면 높이(px)
+  const CANVAS_H = 110;         // 게임 화면 높이(px)
   const GROUND_PAD = 8;         // 바닥선 아래 여백
   const CHAR_X = 44;            // 캐릭터 왼쪽 위치
-  const JUMP_H = 58;            // 점프 높이(px) — 가장 높은 캔들(36px)보다 넉넉히
-  const JUMP_REACH = 130;       // 점프 한 번에 앞으로 가는 거리 목표(px)
+  const JUMP_H = 60;            // 점프 높이(px) — 가장 높은 캔들(36px)보다 넉넉히
+  const JUMP_REACH = 170;       // 점프 한 번에 앞으로 가는 거리 목표(px)
   const AIR_MIN = 0.5, AIR_MAX = 2.6; // 체공 시간 범위(초)
-  const MAX_MUL = 12;           // 최고 배속(티커 벨트 기준)
+  const MAX_MUL = 10;           // 최고 배속(티커 벨트 기준)
   const SCORE_PER_SEC = 10;
-  const MUL_PER_SCORE = 1 / 40; // 점수 40점마다 1배씩 빨라짐
+  const MUL_PER_SCORE = 1 / 50; // 점수 50점마다 1배씩 빨라짐
 
   // 음봉 캔들(단위: 픽셀 칸). 윗꼬리 / 몸통 / 아랫꼬리
   const CANDLES = [
