@@ -18,11 +18,13 @@ const FRED_API_KEY = process.env.FRED_API_KEY;
 
 async function fetchYield(seriesId) {
   const url = `https://api.stlouisfed.org/fred/series/observations?series_id=${seriesId}` +
-    `&units=lin&sort_order=desc&limit=2&file_type=json&api_key=${FRED_API_KEY}`;
+    `&units=lin&sort_order=desc&limit=10&file_type=json&api_key=${FRED_API_KEY}`;
   const res = await fetchWithTimeout(url, {}, 10000);
   if (!res.ok) throw new Error(`FRED 조회 실패 (${seriesId}, ${res.status})`);
   const json = await res.json();
-  const obs = (json.observations || []).filter((o) => o.value !== "."); // FRED는 결측치를 "."으로 표시
+  // FRED는 휴장일·미발표일을 "."으로 채워서, 최근 2개만 받으면 직전치가 비어 변동(bp)이 안 나올 수 있습니다
+  // (2026-12-30 확인: 화면엔 그동안 8월 예시 값 "▲3bp"가 그대로 남아 있었음). 넉넉히 받아 값 있는 것 2개를 씁니다.
+  const obs = (json.observations || []).filter((o) => o.value !== ".");
   const actual = obs[0] ? Number(obs[0].value) : null;
   const previous = obs[1] ? Number(obs[1].value) : null;
   if (actual === null) throw new Error(`FRED 값 없음: ${seriesId}`);
