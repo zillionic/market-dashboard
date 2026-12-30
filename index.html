@@ -2570,8 +2570,9 @@
     const m = f.markets && f.markets[market];
     if (!m) return `<div class="sector-empty">${market === "KOSPI" ? "코스피" : "코스닥"} 수급을 불러오지 못했어요.</div>`;
     const t = m.totals || {};
+    const mktLabel = market === "KOSPI" ? "코스피" : "코스닥";
     const totals = [["외국인", t.foreign], ["기관", t.inst], ["개인", t.indiv]].map(([lbl, v]) =>
-      `<div class="flow-total"><div class="lbl">${lbl} · 시장 전체</div><div class="val ${signCls(v)}">${fmtEok(v)}</div></div>`).join("");
+      `<div class="flow-total"><div class="lbl">${lbl} · ${mktLabel} 전체</div><div class="val ${signCls(v)}">${fmtEok(v)}</div></div>`).join("");
     const box = (title, d) => `
       <div class="rot-box flow-box"><h3>${title}</h3>
         <div class="flow-cols">
