@@ -7,6 +7,8 @@
 // - 닫기: Esc 또는 오른쪽 위 × 버튼
 // - 장애물(음봉 캔들)은 티커 벨트와 같은 속도로 출발하고, 점수가 오를수록 티커 벨트와
 //   함께 빨라집니다. 게임이 끝나거나 닫히면 티커 속도는 원래대로 돌아갑니다.
+// - 속도 상한은 없음: 화면 폭에서 캔들을 보고 반응할 시간(0.6초)이 남는 한계까지 계속 빨라지고
+//   간격·붙은 캔들·높은 캔들 비율도 함께 어려워집니다. 티커는 15배에서 멈춥니다.
 // - 점프는 일반 플랫포머 방식: 빠르게 올라가고, 내려올 땐 중력을 더 세게(빠른 낙하).
 //   짧게 누르면 낮게, 꾹 누르면 높게 뜁니다(가변 점프). 착지 직전에 누른 점프는
 //   착지하자마자 나갑니다(입력 버퍼). 체공시간은 속도와 상관없이 최대 약 0.6초.
@@ -38,9 +40,13 @@
   const BUFFER_T = 0.12;        // 착지 전 이 시간 안에 누른 점프는 착지 즉시 실행
   const FULL_AIR = RISE_T + RISE_T / Math.sqrt(FALL_MUL); // 꾹 누른 점프 체공시간(약 0.59초)
   const WARMUP_T = 2.5, WARMUP_MUL = 4; // 출발 후 2.5초 동안 1배 → 4배
-  const MAX_MUL = 10;           // 최고 배속(티커 벨트 기준)
+  // 속도 상한: 고정 배수 대신 "사람이 이론상 넘을 수 있는 한계". 점프 물리상 빠를수록 공중에서
+  // 더 멀리 가므로 점프 자체에는 한계가 없고, 막히는 건 캔들을 보고 반응할 시간뿐이라
+  // 캔들이 화면 오른쪽 끝에서 주인공까지 오는 시간이 SEE_T초 밑으로는 내려가지 않게 함.
+  const SEE_T = 0.6;            // 반응 0.25초 + 최고점까지 0.35초
+  const TICKER_MAX_MUL = 15;    // 티커는 이 배수에서 멈춤(그 이상은 글자가 깜빡이기만 해서)
+  const RAMP_SCORE = 1700;      // 한계에 다가가는 완만함(클수록 천천히). PC 기준 1분 약 13배, 2분 약 19배, 5분 약 29배
   const SCORE_PER_SEC = 10;
-  const MUL_PER_SCORE = 1 / 60; // 워밍업 뒤 점수 60점마다 1배씩 빨라짐
 
   // 음봉 캔들(단위: 픽셀 칸). 높이는 매번 아래 범위 안에서 무작위(윗꼬리 1~2칸 + 몸통 + 아랫꼬리 1칸)
   const TIERS = {
@@ -159,20 +165,36 @@
     nextGap = minGap() * rand(1, 1.8);
   }
 
+  // 화면 폭으로 정해지는 최고 배속(PC 1120px 폭 약 34배, 폰 360px 폭 약 10배)
+  function maxMul() {
+    const lookahead = W - (charX + spriteW * P);
+    return Math.max(WARMUP_MUL + 1, lookahead / SEE_T / ticker().baseSpeed);
+  }
+  // 0(워밍업 직후) → 1(한계 속도) 난이도. 간격·붙은 캔들·높은 캔들 비율도 이걸 따라 올라감
+  function difficulty() {
+    return Math.min(1, Math.max(0, (mul - WARMUP_MUL) / (maxMul() - WARMUP_MUL)));
+  }
+
   function minGap() {
-    const v = speed();
-    return Math.max(180, v * FULL_AIR * 1.4 + 60);
+    // 착지 후 다시 뛸 틈은 항상 남김(최소: 체공시간×1.25 + 40px ≈ 착지 뒤 0.15초 이상)
+    const v = speed(), d = difficulty();
+    return Math.max(180, v * FULL_AIR * (1.4 - 0.15 * d) + 60 - 20 * d);
   }
 
   function spawn(x, fixed) {
     if (fixed) { obstacles.push({ x, c: fixed }); return; }
     // 매번 무작위: 몇 개 붙어 나올지, 각 캔들의 높이 구간과 높이, 다음 캔들까지 간격(update의 nextGap)
-    const tiers = mul >= 4.5 ? ["low", "mid", "high"] : ["low", "mid"];
+    // 난이도가 오를수록 붙어 나오는 캔들·높은 캔들이 잦아짐
+    const d = difficulty();
+    const pHigh = mul >= 4.5 ? 0.33 + 0.27 * d : 0;   // 높은 캔들 비율 33% → 60%
+    const p3 = mul >= 6 ? 0.15 + 0.25 * d : 0;        // 3개 붙음 15% → 40%
+    const p2 = mul >= 3 ? 0.25 + 0.1 * d : 0;         // 2개 붙음 25% → 35%
     const r = Math.random();
-    const count = (mul >= 6 && r < 0.15) ? 3 : (mul >= 3 && r < 0.4) ? 2 : 1;
+    const count = r < p3 ? 3 : r < p3 + p2 ? 2 : 1;
     for (let i = 0; i < count; i++) {
       // 여러 개 붙을 땐 낮은·중간 것만(넘을 수 있게)
-      const tier = count > 1 ? (Math.random() < 0.6 ? "low" : "mid") : tiers[Math.floor(Math.random() * tiers.length)];
+      const tier = count > 1 ? (Math.random() < 0.6 - 0.2 * d ? "low" : "mid")
+        : (Math.random() < pHigh ? "high" : (Math.random() < 0.5 ? "low" : "mid"));
       obstacles.push({ x: x + i * (CANDLE_W + 2) * P, c: makeCandle(tier) });
     }
   }
@@ -242,9 +264,17 @@
     score += dt * SCORE_PER_SEC;
     const w = Math.min(1, runTime / WARMUP_T);
     const warm = 1 + (WARMUP_MUL - 1) * (w * (2 - w)); // 부드럽게 1→4배
-    const after = Math.max(0, score - WARMUP_T * SCORE_PER_SEC) * MUL_PER_SCORE;
-    mul = Math.min(MAX_MUL, warm + after);
-    ticker().setSpeedMultiplier(mul);
+    // 워밍업 뒤엔 한계 속도를 향해 처음엔 빠르게, 한계 근처에선 아주 완만하게
+    const after = Math.max(0, score - WARMUP_T * SCORE_PER_SEC);
+    const cap = maxMul();
+    mul = w < 1 ? warm : cap - (cap - WARMUP_MUL) * Math.exp(-after / RAMP_SCORE);
+    ticker().setSpeedMultiplier(Math.min(mul, TICKER_MAX_MUL));
+    // 아주 빠를 때 캔들이 한 프레임에 주인공을 뚫고 지나가지 않게 잘게 나눠 계산
+    const steps = Math.max(1, Math.ceil(speed() * dt / 6));
+    for (let i = 0; i < steps && state === "running"; i++) step(dt / steps);
+  }
+
+  function step(dt) {
     const dx = speed() * dt;
 
     if (bufferT > 0) bufferT = Math.max(0, bufferT - dt);
@@ -266,7 +296,7 @@
     const last = obstacles[obstacles.length - 1];
     if (!last || last.x < W - nextGap) {
       spawn(W + 10);
-      nextGap = minGap() * rand(1, 2.2);
+      nextGap = minGap() * rand(1, 2.2 - 1.0 * difficulty()); // 어려워질수록 간격 들쭉날쭉 폭도 좁아짐
     }
     specks.forEach(s => { s.x -= dx; if (s.x < -10) { s.x += W + 20; s.dy = Math.floor(rand(2, 6)); } });
 
