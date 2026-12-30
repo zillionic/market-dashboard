@@ -11,7 +11,7 @@
 //   짧게 누르면 낮게, 꾹 누르면 높게 뜁니다(가변 점프). 착지 직전에 누른 점프는
 //   착지하자마자 나갑니다(입력 버퍼). 체공시간은 속도와 상관없이 최대 약 0.6초.
 // - 티커 속도(40px/s) 그대로면 0.6초 점프로는 캔들을 넘을 수 없어서, 출발 후 2.5초
-//   동안 티커와 장애물이 함께 3배까지 빨라진 뒤(첫 캔들은 그 뒤에 도착) 점수에 따라
+//   동안 티커와 장애물이 함께 4배까지 빨라진 뒤(첫 캔들은 그 뒤에 도착) 점수에 따라
 //   계속 함께 빨라집니다.
 // - 게임이 닫혀 있을 땐 그리기 루프가 돌지 않습니다(키 입력만 듣습니다).
 //
@@ -22,20 +22,22 @@
 
   const SECRET = "moon";
   const HI_KEY = "moonGameHi";
-  const CANVAS_H = 110;         // 게임 화면 높이(px)
+  const CANVAS_H = 118;         // 게임 화면 높이(px)
   const GROUND_PAD = 8;         // 바닥선 아래 여백
   const CHAR_X = 44;            // 캐릭터 왼쪽 위치
   // 점프 감각 (단위 px, 초). 꾹 눌렀을 때 높이 JUMP_H, 상승 RISE_T초 + 낙하는 더 빠르게.
-  const JUMP_H = 60;            // 최대 점프 높이 — 가장 높은 캔들(36px)보다 넉넉히
-  const RISE_T = 0.34;          // 최고점까지 걸리는 시간
+  const JUMP_H = 66;            // 최대 점프 높이 — 가장 높은 캔들(42px)보다 넉넉히
+  const RISE_T = 0.35;          // 최고점까지 걸리는 시간
   const G_UP = 2 * JUMP_H / (RISE_T * RISE_T);   // 올라갈 때 중력
   const V_JUMP = G_UP * RISE_T;                  // 점프 초속
   const FALL_MUL = 2.2;         // 내려올 때 중력 배수(빠른 낙하) → 낙하 약 0.23초
-  const CUT_MUL = 2.6;          // 키를 일찍 떼면 올라가는 중에도 중력 배수(짧은 점프 ≈ 높이 30px)
+  const CUT_MUL = 1.6;          // 키를 일찍 떼면 올라가는 중에도 중력 배수
+  const MIN_HOLD = 0.09;        // 아무리 짧게 눌러도 이 시간만큼은 꾹 누른 것처럼 상승
+                                // → 가장 짧은 점프 높이 약 52px (가장 낮은 캔들 21px의 2배 넘게, 가장 높은 42px 캔들은 꾹 눌러야 여유)
   const MAX_FALL = 900;         // 최대 낙하 속도
   const BUFFER_T = 0.12;        // 착지 전 이 시간 안에 누른 점프는 착지 즉시 실행
-  const FULL_AIR = RISE_T + RISE_T / Math.sqrt(FALL_MUL); // 꾹 누른 점프 체공시간(약 0.57초)
-  const WARMUP_T = 2.5, WARMUP_MUL = 3; // 출발 후 2.5초 동안 1배 → 3배
+  const FULL_AIR = RISE_T + RISE_T / Math.sqrt(FALL_MUL); // 꾹 누른 점프 체공시간(약 0.59초)
+  const WARMUP_T = 2.5, WARMUP_MUL = 4; // 출발 후 2.5초 동안 1배 → 4배
   const MAX_MUL = 10;           // 최고 배속(티커 벨트 기준)
   const SCORE_PER_SEC = 10;
   const MUL_PER_SCORE = 1 / 60; // 워밍업 뒤 점수 60점마다 1배씩 빨라짐
@@ -44,7 +46,7 @@
   const CANDLES = [
     { top: 1, body: 5, bottom: 1 },
     { top: 2, body: 6, bottom: 1 },
-    { top: 2, body: 9, bottom: 1 },
+    { top: 2, body: 11, bottom: 1 },
   ];
   const CANDLE_W = 5; // 몸통 폭(칸)
   const CANDLE_COLOR = { dark: "#7f8692", light: "#6f7682" };
@@ -131,6 +133,7 @@
   let score = 0, hi = 0, mul = 1, runTime = 0;
   let y = 0, vy = 0, onGround = true; // y: 바닥에서 위로 얼마나 떠 있는지(px), vy: 위로 +
   let jumpHeld = false, bufferT = 0;   // 점프 키를 누르고 있는지, 버퍼 남은 시간
+  let jumpAge = 0;                     // 이번 점프를 시작한 뒤 지난 시간
   let obstacles = [], specks = [], nextGap = 0;
 
   try { hi = Number(localStorage.getItem(HI_KEY)) || 0; } catch (e) { hi = 0; }
@@ -144,7 +147,7 @@
     y = 0; vy = 0; onGround = true; bufferT = 0;
     obstacles = [];
     specks = Array.from({ length: Math.ceil(W / 40) }, () => ({ x: rand(0, W), dy: Math.floor(rand(2, 6)), w: Math.floor(rand(1, 4)) * 2 }));
-    // 첫 캔들은 워밍업(1배→3배)이 끝날 무렵 도착하는 거리에
+    // 첫 캔들은 워밍업(1배→4배)이 끝날 무렵 도착하는 거리에
     spawn(CHAR_X + 460, CANDLES[0]); // 첫 캔들은 가장 작은 것
     nextGap = minGap() * rand(1, 1.8);
   }
@@ -156,7 +159,7 @@
 
   function spawn(x, fixed) {
     if (fixed) { obstacles.push({ x, c: fixed }); return; }
-    const tallOk = mul >= 3.5;
+    const tallOk = mul >= 4.5;
     const pool = tallOk ? CANDLES : CANDLES.slice(0, 2);
     const count = (mul >= 3 && Math.random() < 0.28) ? 2 : (mul >= 6 && Math.random() < 0.15 ? 3 : 1);
     for (let i = 0; i < count; i++) {
@@ -170,6 +173,7 @@
     vy = V_JUMP;
     onGround = false;
     bufferT = 0;
+    jumpAge = 0;
   }
 
   // 점프 키(↑·스페이스·마우스)를 누를 때 / 뗄 때
@@ -228,7 +232,7 @@
     runTime += dt;
     score += dt * SCORE_PER_SEC;
     const w = Math.min(1, runTime / WARMUP_T);
-    const warm = 1 + (WARMUP_MUL - 1) * (w * (2 - w)); // 부드럽게 1→3배
+    const warm = 1 + (WARMUP_MUL - 1) * (w * (2 - w)); // 부드럽게 1→4배
     const after = Math.max(0, score - WARMUP_T * SCORE_PER_SEC) * MUL_PER_SCORE;
     mul = Math.min(MAX_MUL, warm + after);
     ticker().setSpeedMultiplier(mul);
@@ -236,9 +240,10 @@
 
     if (bufferT > 0) bufferT = Math.max(0, bufferT - dt);
     if (!onGround) {
+      jumpAge += dt;
       let g = G_UP;
-      if (vy <= 0) g = G_UP * FALL_MUL;          // 내려올 땐 빠르게
-      else if (!jumpHeld) g = G_UP * CUT_MUL;    // 일찍 떼면 낮은 점프
+      if (vy <= 0) g = G_UP * FALL_MUL;                          // 내려올 땐 빠르게
+      else if (!jumpHeld && jumpAge >= MIN_HOLD) g = G_UP * CUT_MUL; // 일찍 떼면 낮은 점프(최소 높이는 보장)
       vy = Math.max(-MAX_FALL, vy - g * dt);
       y += vy * dt;
       if (y <= 0) {
