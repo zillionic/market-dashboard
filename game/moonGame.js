@@ -24,7 +24,7 @@
   const HI_KEY = "moonGameHi";
   const CANVAS_H = 118;         // 게임 화면 높이(px)
   const GROUND_PAD = 8;         // 바닥선 아래 여백
-  const CHAR_X = 44;            // 캐릭터 왼쪽 위치
+  const CHAR_X = 84;            // 캐릭터 왼쪽 위치
   // 점프 감각 (단위 px, 초). 꾹 눌렀을 때 높이 JUMP_H, 상승 RISE_T초 + 낙하는 더 빠르게.
   const JUMP_H = 66;            // 최대 점프 높이 — 가장 높은 캔들(42px)보다 넉넉히
   const RISE_T = 0.35;          // 최고점까지 걸리는 시간
@@ -42,12 +42,18 @@
   const SCORE_PER_SEC = 10;
   const MUL_PER_SCORE = 1 / 60; // 워밍업 뒤 점수 60점마다 1배씩 빨라짐
 
-  // 음봉 캔들(단위: 픽셀 칸). 윗꼬리 / 몸통 / 아랫꼬리
-  const CANDLES = [
-    { top: 1, body: 5, bottom: 1 },
-    { top: 2, body: 6, bottom: 1 },
-    { top: 2, body: 11, bottom: 1 },
-  ];
+  // 음봉 캔들(단위: 픽셀 칸). 높이는 매번 아래 범위 안에서 무작위(윗꼬리 1~2칸 + 몸통 + 아랫꼬리 1칸)
+  const TIERS = {
+    low:  [7, 8],    // 21~24px — 톡 짧게 눌러도 넘음
+    mid:  [9, 11],   // 27~33px
+    high: [12, 14],  // 36~42px — 꾹 눌러야 여유 (4.5배부터 등장)
+  };
+  const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  function makeCandle(tier) {
+    const total = randInt(TIERS[tier][0], TIERS[tier][1]);
+    const top = randInt(1, 2), bottom = 1;
+    return { top, body: total - top - bottom, bottom };
+  }
   const CANDLE_W = 5; // 몸통 폭(칸)
   const CANDLE_COLOR = { dark: "#7f8692", light: "#6f7682" };
   const GROUND_COLOR = { dark: "#3a3f48", light: "#c3c9d2" };
@@ -148,7 +154,7 @@
     obstacles = [];
     specks = Array.from({ length: Math.ceil(W / 40) }, () => ({ x: rand(0, W), dy: Math.floor(rand(2, 6)), w: Math.floor(rand(1, 4)) * 2 }));
     // 첫 캔들은 워밍업(1배→4배)이 끝날 무렵 도착하는 거리에
-    spawn(CHAR_X + 460, CANDLES[0]); // 첫 캔들은 가장 작은 것
+    spawn(CHAR_X + rand(420, 540), makeCandle("low")); // 첫 캔들은 낮은 것, 거리는 무작위
     nextGap = minGap() * rand(1, 1.8);
   }
 
@@ -159,12 +165,14 @@
 
   function spawn(x, fixed) {
     if (fixed) { obstacles.push({ x, c: fixed }); return; }
-    const tallOk = mul >= 4.5;
-    const pool = tallOk ? CANDLES : CANDLES.slice(0, 2);
-    const count = (mul >= 3 && Math.random() < 0.28) ? 2 : (mul >= 6 && Math.random() < 0.15 ? 3 : 1);
+    // 매번 무작위: 몇 개 붙어 나올지, 각 캔들의 높이 구간과 높이, 다음 캔들까지 간격(update의 nextGap)
+    const tiers = mul >= 4.5 ? ["low", "mid", "high"] : ["low", "mid"];
+    const r = Math.random();
+    const count = (mul >= 6 && r < 0.15) ? 3 : (mul >= 3 && r < 0.4) ? 2 : 1;
     for (let i = 0; i < count; i++) {
-      const c = count > 1 ? CANDLES[Math.floor(Math.random() * (mul >= 6 ? 2 : 1))] : pool[Math.floor(Math.random() * pool.length)];
-      obstacles.push({ x: x + i * (CANDLE_W + 2) * P, c });
+      // 여러 개 붙을 땐 낮은·중간 것만(넘을 수 있게)
+      const tier = count > 1 ? (Math.random() < 0.6 ? "low" : "mid") : tiers[Math.floor(Math.random() * tiers.length)];
+      obstacles.push({ x: x + i * (CANDLE_W + 2) * P, c: makeCandle(tier) });
     }
   }
 
@@ -340,8 +348,17 @@
   }
 
   function drawMoon(x, yTop, color) {
-    // 7x7 픽셀 초승달 비슷한 둥근 달
-    const m = [".XXXXX.", "XXX.XXX", "XXXXX.X", "XX.XXXX", "XXXXXXX", "XXXX.XX", ".XXXXX."];
+    // 픽셀 초승달 (게임 이름 moon 장식)
+    const m = [
+      "...XXX..",
+      ".XXX....",
+      "XXX.....",
+      "XX......",
+      "XX......",
+      "XXX.....",
+      ".XXX....",
+      "...XXX..",
+    ];
     ctx.fillStyle = color;
     const q = 2;
     m.forEach((row, ry) => [...row].forEach((c, rx) => { if (c === "X") ctx.fillRect(x + rx * q, yTop + ry * q, q, q); }));
