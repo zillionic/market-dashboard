@@ -24,7 +24,7 @@
   const HI_KEY = "moonGameHi";
   const CANVAS_H = 118;         // 게임 화면 높이(px)
   const GROUND_PAD = 8;         // 바닥선 아래 여백
-  const CHAR_X = 84;            // 캐릭터 왼쪽 위치
+  const CHAR_AT = 0.25;         // 캐릭터 중심을 게임 화면 폭의 1/4 지점에 둠 (폭이 바뀌면 같이 이동)
   // 점프 감각 (단위 px, 초). 꾹 눌렀을 때 높이 JUMP_H, 상승 RISE_T초 + 낙하는 더 빠르게.
   const JUMP_H = 66;            // 최대 점프 높이 — 가장 높은 캔들(42px)보다 넉넉히
   const RISE_T = 0.35;          // 최고점까지 걸리는 시간
@@ -81,7 +81,7 @@
   const ticker = () => window.DASH_TICKER || { baseSpeed: 40, setSpeedMultiplier() {}, setGameActive() {} };
 
   // ---------- DOM ----------
-  let wrap, canvas, ctx, W = 0;
+  let wrap, canvas, ctx, W = 0, charX = 40;
   function build() {
     if (wrap) return;
     const style = document.createElement("style");
@@ -127,6 +127,7 @@
   function resize() {
     const dpr = window.devicePixelRatio || 1;
     W = Math.max(300, Math.round(wrap.clientWidth));
+    charX = Math.max(40, Math.round(W * CHAR_AT - (spriteW * P) / 2));
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(CANVAS_H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -154,7 +155,7 @@
     obstacles = [];
     specks = Array.from({ length: Math.ceil(W / 40) }, () => ({ x: rand(0, W), dy: Math.floor(rand(2, 6)), w: Math.floor(rand(1, 4)) * 2 }));
     // 첫 캔들은 워밍업(1배→4배)이 끝날 무렵 도착하는 거리에
-    spawn(CHAR_X + rand(420, 540), makeCandle("low")); // 첫 캔들은 낮은 것, 거리는 무작위
+    spawn(charX + rand(420, 540), makeCandle("low")); // 첫 캔들은 낮은 것, 거리는 무작위
     nextGap = minGap() * rand(1, 1.8);
   }
 
@@ -211,7 +212,7 @@
     const top = groundY() - y - spriteH * P;
     return {
       // 뒤로 휘날리는 넥타이·뒷다리 쪽(왼쪽)은 넉넉히 빼서 억울한 충돌을 줄임
-      x0: CHAR_X + b.x0 * P + 3 * P, x1: CHAR_X + (b.x1 + 1) * P - P,
+      x0: charX + b.x0 * P + 3 * P, x1: charX + (b.x1 + 1) * P - P,
       y0: top + b.y0 * P + P, y1: top + (b.y1 + 1) * P - 2,
     };
   }
@@ -314,7 +315,7 @@
       const col = S.palette[ch];
       if (!col) return;
       ctx.fillStyle = col[th] || col.dark;
-      ctx.fillRect(CHAR_X + rx * P, top + ry * P, P, P);
+      ctx.fillRect(charX + rx * P, top + ry * P, P, P);
     }));
 
     // 점수
