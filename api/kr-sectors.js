@@ -145,7 +145,33 @@ async function handleRotation(req, res) {
   }
 }
 
+
+// 임시 확인용 (머지하지 않음)
+async function handleProbe(req, res) {
+  const UA = { "User-Agent": "Mozilla/5.0", "Referer": "https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd" };
+  const form = (o) => ({ method: "POST", headers: { ...UA, "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" }, body: new URLSearchParams(o).toString() });
+  const tests = {
+    krxNetbuy: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT02401", locale: "ko_KR", mktId: "STK", invstTpCd: "9000", strtDd: "20261229", endDd: "20261229", share: "1", money: "1" })],
+    krxIndexMembers: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT00601", locale: "ko_KR", indIdx: "1", indIdx2: "028", trdDd: "20261229", money: "1" })],
+    naverRank: ["https://finance.naver.com/sise/sise_deal_rank_iframe.naver?sosok=01&investor_gubun=9000&type=buy", { headers: UA }],
+    naverEntry: ["https://finance.naver.com/sise/entryJongmok.naver?code=KPI200&page=1", { headers: UA }],
+    naverTrans: ["https://finance.naver.com/sise/investorDealTrendDay.naver?bizdate=20261229&sosok=01", { headers: UA }],
+  };
+  const out = {};
+  await Promise.all(Object.entries(tests).map(async ([k, [url, opt]]) => {
+    try {
+      const r = await fetchWithTimeout(url, opt, 9000);
+      const buf = Buffer.from(await r.arrayBuffer());
+      let text = buf.toString("utf8");
+      try { text = new TextDecoder("euc-kr").decode(buf); } catch (e) {}
+      out[k] = { status: r.status, len: buf.length, head: text.replace(/\s+/g, " ").slice(0, 1500) };
+    } catch (e) { out[k] = { error: String(e) }; }
+  }));
+  res.status(200).json(out);
+}
+
 module.exports = async function handler(req, res) {
+  if (req.query.view === "flowprobe") return handleProbe(req, res);
   if (req.query.view === "rotation") return handleRotation(req, res);
 
   const AUTH_KEY = process.env.KRX_AUTH_KEY;
