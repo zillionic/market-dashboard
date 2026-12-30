@@ -36,7 +36,7 @@
 // -----------------------------------------------------------------------------
 
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
-const { isCompositeOrSizeIndex, fetchSectorHistory, buildRotation } = require("../lib/krxSectors");
+const { isCompositeOrSizeIndex, fetchSectorHistory, buildRotation, weekdaysBack, basDdToDate, LOOKBACK_WEEKDAYS } = require("../lib/krxSectors");
 const { isPreviewEnv, sampleSectorHistory } = require("../lib/previewFixture");
 
 const ENDPOINTS = {
@@ -90,7 +90,7 @@ async function fetchForDate(endpoint, basDd, authKey) {
   return data.OutBlock_1 || [];
 }
 
-// 업종 로테이션 (?view=rotation[&market=KOSPI][&basDd=YYYYMMDD]) — 계산 규칙은 lib/krxSectors.js 참고.
+// 업종 로테이션 (?view=rotation[&market=KOSPI][&basDd=YYYYMMDD][&compareBasDd=YYYYMMDD]) — 계산 규칙은 lib/krxSectors.js 참고.
 // basDd를 주면 그 장 기준(지난 기록 화면·주간 요약용), 없으면 마감된 가장 최근 장 기준입니다.
 async function handleRotation(req, res) {
   const market = (req.query.market || "KOSPI").toUpperCase();
@@ -103,25 +103,40 @@ async function handleRotation(req, res) {
     res.status(400).json({ error: "basDd는 YYYYMMDD 형식이어야 합니다." });
     return;
   }
+  // compareBasDd(YYYYMMDD): 주간 요약용. 그 날(휴장이면 그 전 거래일) 분류와 비교해 changed를 계산합니다.
+  const compareBasDd = req.query.compareBasDd;
+  if (compareBasDd !== undefined) {
+    if (!/^\d{8}$/.test(compareBasDd) || !basDd || compareBasDd >= basDd) {
+      res.status(400).json({ error: "compareBasDd는 basDd보다 앞선 YYYYMMDD 날짜여야 합니다." });
+      return;
+    }
+    if ((basDdToDate(basDd) - basDdToDate(compareBasDd)) / 86400000 > 31) {
+      res.status(400).json({ error: "compareBasDd는 basDd로부터 31일 이내여야 합니다." });
+      return;
+    }
+  }
+  // 비교일 기준으로도 1개월(20거래일) 계산이 되도록, 비교일까지의 평일만큼 더 거슬러 조회합니다.
+  const extraWeekdays = compareBasDd ? weekdaysBack(40, basDd).filter((b) => b > compareBasDd).length : 0;
+  const weekdays = LOOKBACK_WEEKDAYS + extraWeekdays;
   const AUTH_KEY = process.env.KRX_AUTH_KEY;
   try {
     let history, sample = false;
     if (AUTH_KEY) {
-      history = await fetchSectorHistory({ market, anchorBasDd: basDd, authKey: AUTH_KEY });
+      history = await fetchSectorHistory({ market, anchorBasDd: basDd, weekdays, authKey: AUTH_KEY });
     } else if (isPreviewEnv() && market === "KOSPI") {
-      history = sampleSectorHistory(basDd);
+      history = sampleSectorHistory(basDd, weekdays);
       sample = true;
     } else {
       res.status(500).json({ error: "KRX_AUTH_KEY 환경변수가 설정되지 않았습니다." });
       return;
     }
-    const rotation = buildRotation(history.days, market);
+    const rotation = buildRotation(history.days, market, { compareBasDd });
     if (!rotation) {
       res.status(404).json({ error: "업종 데이터를 찾지 못했습니다.", tried: history.tried, errors: history.errors });
       return;
     }
     // 하루치 데이터가 일부 빠진 채로(일시 오류) 오래 캐시되지 않게, 1개월 계산에 필요한 21거래일이 안 되면 짧게만 캐시합니다.
-    const complete = history.days.length >= 22 && !history.errors;
+    const complete = history.days.length >= 22 && !history.errors && (!compareBasDd || rotation.compareComplete);
     const cache = !complete ? "s-maxage=300" : basDd ? "s-maxage=86400" : "s-maxage=3600, stale-while-revalidate=600";
     res.setHeader("Cache-Control", cache);
     res.status(200).json({ ...rotation, sample, fetchErrors: history.errors, updatedAt: new Date().toISOString() });

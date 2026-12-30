@@ -2456,8 +2456,9 @@
       <div class="muted-note">${compLine}칩 옆 숫자는 1주 초과수익(%p), "← 둔화"처럼 붙은 표시는 전날과 구분이 바뀐 업종입니다. ${escapeHtml(rot.method || "")}</div>`;
   }
 
-  async function fetchRotation(basDd){
-    const url = basDd ? `${ROTATION_API}&basDd=${encodeURIComponent(basDd)}` : ROTATION_API;
+  async function fetchRotation(basDd, compareBasDd){
+    let url = basDd ? `${ROTATION_API}&basDd=${encodeURIComponent(basDd)}` : ROTATION_API;
+    if (basDd && compareBasDd) url += `&compareBasDd=${encodeURIComponent(compareBasDd)}`;
     const res = await fetch(url);
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error || `업종 로테이션 조회 실패 (${res.status})`);
@@ -2588,10 +2589,42 @@
       <div class="wk-cards">${cards}</div>
       <div class="muted-note" style="margin-top:-8px">주간 등락은 직전 주 마지막 종가 대비입니다. 지수 숫자는 Yahoo Finance 일봉 기준이에요.</div>
       <div class="wk-section"><h3>코스피 업종 주간 등락</h3>${sectorHtml}</div>
-      <div class="wk-section"><h3>주말 기준 업종 로테이션 <span class="mono" id="wkRotBasis" style="font-size:12px;font-weight:500;color:var(--ink-faint)"></span></h3><div id="wkRotation"><div class="sector-empty">불러오는 중…</div></div></div>
+      <div class="wk-section"><h3>이번 주 구분이 바뀐 업종 <span class="mono" id="wkRotBasis" style="font-size:12px;font-weight:500;color:var(--ink-faint)"></span></h3><div id="wkRotation"><div class="sector-empty">불러오는 중…</div></div></div>
       <div class="wk-section"><h3>일별 기록</h3>${days}</div>
       ${upcoming}
       <div class="muted-note">외국인·기관 수급은 아직 대시보드에 데이터가 없어 이 요약에서 빠져 있어요.${d.archiveSample ? " 일별 시황 글은 미리보기용 예시예요." : ""}</div>`;
+  }
+
+  // 주간 요약의 업종 로테이션: 오늘 시황 패널과 겹치지 않게, 지난주 마지막 거래일 대비
+  // 이번 주 마지막 거래일에 구분(주도·개선·둔화·소외)이 바뀐 업종만 보여줍니다.
+  function rotationChangeGroups(rot){
+    const order = ROT_CATS.map(c => c.key);
+    const changed = (rot.sectors || []).filter(s => s.changed && s.prevCategory && s.category);
+    const groups = {};
+    changed.forEach(s => {
+      const k = `${s.prevCategory}→${s.category}`;
+      (groups[k] = groups[k] || { from: s.prevCategory, to: s.category, items: [] }).items.push(s);
+    });
+    return Object.values(groups).sort((a, b) =>
+      (order.indexOf(a.to) - order.indexOf(b.to)) || (order.indexOf(a.from) - order.indexOf(b.from)));
+  }
+
+  function weeklyRotationHtml(rot){
+    const groups = rotationChangeGroups(rot);
+    const total = (rot.sectors || []).length;
+    const nChanged = groups.reduce((n, g) => n + g.items.length, 0);
+    const note = `칩 옆 숫자는 이번 주 마지막 거래일 기준 1주 초과수익(%p)입니다. 구분은 1주·1달 코스피 대비 초과수익 부호로 주도(+,+)·개선(+,−)·둔화(−,+)·소외(−,−)이고, 업종별 전체 구분은 '오늘 시황' 탭에 있어요.`
+      + (rot.compareComplete === false ? " 비교일 데이터가 일부 빠져 결과가 덜 정확할 수 있어요." : "");
+    if (!nChanged) {
+      return `<div class="sector-empty">이번 주에는 구분이 바뀐 업종이 없어요 (${total}개 모두 그대로).</div><div class="muted-note">${note}</div>`;
+    }
+    const cls = Object.fromEntries(ROT_CATS.map(c => [c.key, c.cls]));
+    const boxes = groups.map(g => {
+      const chips = g.items.map(s => `<span class="rot-chip">${escapeHtml(s.name)}<span class="v ${signCls(s.excess.w1)}">${fmtPp(s.excess.w1)}</span></span>`).join("");
+      return `<div class="rot-box ${cls[g.to] || ""}"><h3><span class="cat-${escapeHtml(g.from)}" style="font-weight:600">${escapeHtml(g.from)}</span> <span style="color:var(--ink-faint)">→</span> ${escapeHtml(g.to)} <span class="mono" style="font-size:12px;font-weight:500;color:var(--ink-faint)">${g.items.length}</span></h3><div class="rot-chips">${chips}</div></div>`;
+    }).join("");
+    return `<div class="rot-quad">${boxes}</div>
+      <div class="muted-note" style="margin-top:0">코스피 업종 ${total}개 중 ${nChanged}개 바뀜, 나머지 ${total - nChanged}개는 그대로. ${note}</div>`;
   }
 
   async function loadWeeklyRotation(d){
@@ -2599,13 +2632,16 @@
     const basisEl = document.getElementById("wkRotBasis");
     if (!el) return;
     const basDd = d.sectors && d.sectors.basDd ? d.sectors.basDd : (d.krLastDate || "").replace(/-/g, "");
-    if (!basDd) { el.innerHTML = `<div class="sector-empty">이 주에는 국내 장 기록이 없어요.</div>`; return; }
+    const kospi = (d.indices || []).find(x => x.key === "kospi");
+    const baseDd = d.sectors && d.sectors.baseBasDd ? d.sectors.baseBasDd : ((kospi && kospi.baseDate) || "").replace(/-/g, "");
+    if (!basDd || !baseDd) { el.innerHTML = `<div class="sector-empty">이 주에는 국내 장 기록이 없어요.</div>`; return; }
     try {
-      const rot = await fetchRotation(basDd);
+      const rot = await fetchRotation(basDd, baseDd);
       if (WEEKLY_DATA !== d) return; // 그사이 다른 주를 골랐으면 버립니다
+      if (!rot.prevBasDd) throw new Error("지난주 비교 기준일의 업종 데이터를 찾지 못했어요.");
       d._rotation = rot;
-      if (basisEl) basisEl.textContent = `(${shortMd(basDdToIso(rot.basDd))} 장 기준${rot.sample ? " · 미리보기 예시 숫자" : ""})`;
-      el.innerHTML = rotationHtml(rot, { compact: true });
+      if (basisEl) basisEl.textContent = `(${shortMd(basDdToIso(rot.prevBasDd))} → ${shortMd(basDdToIso(rot.basDd))} 장 기준${rot.sample ? " · 미리보기 예시 숫자" : ""})`;
+      el.innerHTML = weeklyRotationHtml(rot);
     } catch (err) {
       el.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
     }
@@ -2624,11 +2660,11 @@
       lines.push(`- 하위: ${sec.bottom5.map(s => `${s.name} ${fmtPct(s.pct)}`).join(", ")}`);
     }
     if (d._rotation) {
-      lines.push("", `■ 업종 로테이션 (${shortMd(basDdToIso(d._rotation.basDd))} 장 기준)`);
-      ROT_CATS.forEach(c => {
-        const names = d._rotation.sectors.filter(s => s.category === c.key).map(s => s.name);
-        lines.push(`- ${c.key}: ${names.length ? names.join(", ") : "없음"}`);
-      });
+      const r = d._rotation;
+      lines.push("", `■ 이번 주 구분이 바뀐 업종 (${shortMd(basDdToIso(r.prevBasDd))} → ${shortMd(basDdToIso(r.basDd))} 장 기준)`);
+      const groups = rotationChangeGroups(r);
+      if (groups.length) groups.forEach(g => lines.push(`- ${g.from} → ${g.to}: ${g.items.map(s => s.name).join(", ")}`));
+      else lines.push("- 바뀐 업종 없음");
     }
     lines.push("", "■ 일별");
     [...d.days].reverse().forEach(day => {
