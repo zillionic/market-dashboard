@@ -1,7 +1,7 @@
 // game/moonGame.js
 // -----------------------------------------------------------------------------
-// 숨은 미니게임 "moon". 입력창 밖에서 키보드로 m-o-o-n 을 치면 티커 벨트 바로 위에
-// 게임 화면이 나타납니다. 캐릭터 그림은 game/moonSprites.js 에 따로 있습니다.
+// 숨은 미니게임 "moon". 입력창 밖에서 키보드로 m-o-o-n 을 치거나, 폰에서 "시황 대시보드"
+// 제목을 1.5초 안에 5번 탭하면 티커 벨트 바로 위에 게임 화면이 나타납니다. 캐릭터 그림은 game/moonSprites.js 에 따로 있습니다.
 //
 // - 점프: 게임 화면 마우스 왼쪽 클릭, ↑ 키, 스페이스
 // - 닫기: Esc 또는 오른쪽 위 × 버튼
@@ -97,7 +97,8 @@
       .moon-game-close{ position:absolute; top:2px; left:2px; width:22px; height:22px; padding:0; line-height:20px;
         border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink-dim);
         font-size:14px; cursor:pointer; }
-      .moon-game-close:hover{ color:var(--ink); }`;
+      .moon-game-close:hover{ color:var(--ink); }
+      @media (pointer: coarse){ .moon-game-close{ width:36px; height:36px; line-height:34px; font-size:18px; } }`;
     document.head.appendChild(style);
 
     wrap = document.createElement("div");
@@ -417,6 +418,25 @@
     ticker().setSpeedMultiplier(1);
     ticker().setGameActive(false);
     wrap.hidden = true;
+  }
+
+  // ---------- 폰: "시황 대시보드" 제목을 1.5초 안에 5번 탭하면 열림 (PC 클릭도 같음) ----------
+  const TAP_COUNT = 5, TAP_WINDOW = 1500;
+  const titleEl = document.querySelector("header h1") || document.querySelector("h1");
+  if (titleEl) {
+    // 제목에서만 두 번 탭 확대·글자 선택을 꺼서 연타해도 화면이 확대되거나 선택되지 않게 (다른 곳은 그대로)
+    titleEl.style.touchAction = "manipulation";
+    titleEl.style.userSelect = "none";
+    titleEl.style.webkitUserSelect = "none";
+    titleEl.style.webkitTouchCallout = "none";
+    titleEl.style.webkitTapHighlightColor = "transparent";
+    let taps = [];
+    titleEl.addEventListener("click", () => {
+      const now = Date.now();
+      taps = taps.filter(t => now - t < TAP_WINDOW);
+      taps.push(now);
+      if (taps.length >= TAP_COUNT) { taps = []; if (!isOpen) openGame(); }
+    });
   }
 
   // ---------- 키 입력 ----------
