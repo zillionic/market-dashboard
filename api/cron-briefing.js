@@ -844,36 +844,124 @@ const DART_NOTABLE_PATTERNS = [
 // 걸러내지 않으면 하나의 사건이 Claude 요약에 중복으로 들어갈 수 있습니다.
 const DART_AMENDMENT_TITLE_PATTERN = /^\[(기재정정|첨부정정|첨부추가|정정신고)\]/;
 
-// 페이지네이션이 total_page를 알려면 이전 페이지 응답이 와야 해서 병렬화가 안 되는
-// 구조라, 대신 전체 소요 시간에 벽시계 기준 상한을 둡니다. DART가 그날 느리면(각
-// 호출 최대 8초) 페이지가 몇 장 안 남았어도 순차 대기가 계속 쌓여 크론 함수 전체
-// 예산(60초)을 넘길 수 있어서(이 루프는 다른 독립 작업들과 병렬로 도는 배치 안에
-// 있으므로, 이 루프 하나가 오래 걸리면 그 배치 전체가 그만큼 오래 걸림) — 20초를
-// 넘기면 그때까지 모은 것만이라도 반환합니다.
-const DART_PAGINATION_BUDGET_MS = 20000;
+// DART list.json은 한 번에 최대 100건씩만 주는데, 대시보드 "공시" 탭은 최근 1주일치를
+// 가져와서 필터 없이 전체 시장 공시(하루 1천~2천 건)를 받으면 100페이지 안팎이 됩니다.
+// 예전엔 이걸 한 페이지씩 순서대로 받다가 20초 예산에 걸려 앞쪽 11페이지만 담기는 일이
+// 실제로 있었습니다(2026-12-30 아침 크론). 그래서 두 가지를 바꿨습니다.
+//
+// 1) 서버 쪽 필터로 받을 양 자체를 줄입니다. 우리가 보는 공시(유상증자·자기주식·
+//    사채·합병·공급계약·잠정실적 등)는 DART 공시유형으로 B(주요사항보고)·I(거래소공시)·
+//    E(기타공시: 자기주식 취득·처분 결과보고서 등)에만 있고, 시장도 코스피(Y)·코스닥(K)만
+//    봅니다. 그래서 corp_cls × pblntf_ty 조합(2×3=6개)으로 나눠서 요청합니다 — 정기공시·
+//    지분공시·펀드공시 같은 대량 유형을 아예 안 받습니다.
+// 2) 조합마다 1페이지를 먼저 받아 total_page를 알아낸 뒤, 나머지 페이지는 동시에
+//    (최대 DART_CONCURRENCY개씩) 받습니다.
+//
+// 그래도 예산(DART_PAGINATION_BUDGET_MS)을 넘기면 모은 것만 반환하되, 빠진 페이지 수를
+// 경고로 남기고 결과에 complete:false를 표시합니다.
+const DART_CORP_CLS_LIST = ["Y", "K"];
+const DART_PBLNTF_TY_LIST = ["B", "I", "E"];
+const DART_CONCURRENCY = 6;
+const DART_PAGE_TIMEOUT_MS = 8000;
+const DART_PAGINATION_BUDGET_MS = 25000;
+
+function makeLimiter(max) {
+  let active = 0;
+  const queue = [];
+  const next = () => {
+    if (active >= max || queue.length === 0) return;
+    active++;
+    const { fn, resolve, reject } = queue.shift();
+    fn().then(resolve, reject).finally(() => { active--; next(); });
+  };
+  return (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
+}
+
+async function fetchDartListPage(params, page, deadline) {
+  const qs = new URLSearchParams({ crtfc_key: DART_API_KEY, ...params, page_no: String(page), page_count: "100" });
+  const url = `${DART_LIST_ENDPOINT}?${qs}`;
+  let lastErr;
+  // 일시적 실패(타임아웃·5xx)는 예산 안에서 한 번만 다시 시도합니다.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (Date.now() > deadline) break;
+    try {
+      const res = await fetchWithTimeout(url, {}, Math.max(1000, Math.min(DART_PAGE_TIMEOUT_MS, deadline - Date.now())));
+      if (!res.ok) throw new Error(`DART API 오류 (${res.status})`);
+      const json = await res.json();
+      if (json.status === "013") return { list: [], totalPage: 0 }; // 해당 조건 공시 없음(정상)
+      if (json.status !== "000") {
+        const err = new Error(`DART API 오류 (status ${json.status}): ${json.message || ""}`);
+        err.fatal = true; // 키 오류·한도 초과 등은 다시 시도해도 같습니다.
+        throw err;
+      }
+      const list = Array.isArray(json.list) ? json.list : json.list ? [json.list] : [];
+      return { list, totalPage: Number(json.total_page) || 1, totalCount: Number(json.total_count) || list.length };
+    } catch (err) {
+      lastErr = err;
+      if (err.fatal) throw err;
+    }
+  }
+  throw lastErr || new Error("DART 예산 초과로 요청하지 못함");
+}
+
+// 반환: { rows, stats: [{corpCls, ty, totalPage, totalCount, fetchedPages, failedPages}], complete, elapsedMs }
+async function fetchDartDisclosuresDetailed(bgnDe, endDe = bgnDe, opts = {}) {
+  const startedAt = Date.now();
+  const deadline = startedAt + (opts.budgetMs || DART_PAGINATION_BUDGET_MS);
+  const limit = makeLimiter(opts.concurrency || DART_CONCURRENCY);
+  const combos = opts.combos || DART_CORP_CLS_LIST.flatMap((c) => DART_PBLNTF_TY_LIST.map((t) => ({ corp_cls: c, pblntf_ty: t })));
+
+  const results = await Promise.all(combos.map(async (combo) => {
+    const params = { bgn_de: bgnDe, end_de: endDe, ...combo };
+    const stat = { corpCls: combo.corp_cls || "*", ty: combo.pblntf_ty || "*", totalPage: 0, totalCount: 0, fetchedPages: 0, failedPages: [] };
+    let first;
+    try {
+      first = await limit(() => fetchDartListPage(params, 1, deadline));
+    } catch (err) {
+      if (err.fatal) throw err;
+      stat.failedPages.push(1);
+      stat.error = String(err.message || err);
+      return { rows: [], stat };
+    }
+    stat.totalPage = first.totalPage;
+    stat.totalCount = first.totalCount || 0;
+    stat.fetchedPages = first.totalPage ? 1 : 0;
+    let rows = first.list;
+    // total_page가 비정상적으로 큰 경우를 막는 안전장치(실제로는 이보다 훨씬 적음).
+    const lastPage = Math.min(first.totalPage, 100);
+    const rest = [];
+    for (let p = 2; p <= lastPage; p++) rest.push(p);
+    const settled = await Promise.allSettled(rest.map((p) => limit(() => fetchDartListPage(params, p, deadline))));
+    settled.forEach((s, i) => {
+      if (s.status === "fulfilled") { rows = rows.concat(s.value.list); stat.fetchedPages++; }
+      else { if (s.reason?.fatal) throw s.reason; stat.failedPages.push(rest[i]); }
+    });
+    return { rows, stat };
+  }));
+
+  // 같은 접수번호가 두 조합에 겹쳐 들어오는 일은 없어야 하지만, 혹시 몰라 중복 제거합니다.
+  const seen = new Set();
+  const rows = [];
+  for (const r of results.flatMap((x) => x.rows)) {
+    if (seen.has(r.rcept_no)) continue;
+    seen.add(r.rcept_no);
+    rows.push(r);
+  }
+  const stats = results.map((x) => x.stat);
+  const missing = stats.reduce((n, s) => n + s.failedPages.length, 0);
+  const complete = missing === 0;
+  const elapsedMs = Date.now() - startedAt;
+  if (!complete) {
+    console.warn(`DART 공시 목록 일부 누락: ${missing}페이지를 못 받았습니다(${bgnDe}~${endDe}, ${elapsedMs}ms).`,
+      JSON.stringify(stats.filter((s) => s.failedPages.length)));
+  } else {
+    console.log(`DART 공시 목록 ${rows.length}건 수집 완료(${bgnDe}~${endDe}, ${stats.reduce((n, s) => n + s.fetchedPages, 0)}페이지, ${elapsedMs}ms).`);
+  }
+  return { rows, stats, complete, elapsedMs };
+}
 
 async function fetchDartDisclosuresRaw(bgnDe, endDe = bgnDe) {
-  const startedAt = Date.now();
-  let rows = [];
-  // total_page가 이 상한을 넘는 비정상 상황(무한루프)을 막기 위한 안전장치일 뿐이라
-  // 넉넉하게 잡습니다 — 실제로 60(=6,000건)을 밑도는 날에는 total_page를 만나는 대로
-  // 그전에 멈춥니다.
-  for (let page = 1; page <= 60; page++) {
-    if (Date.now() - startedAt > DART_PAGINATION_BUDGET_MS) {
-      console.warn(`DART 페이지네이션이 ${DART_PAGINATION_BUDGET_MS}ms를 넘겨서(page ${page}까지) 지금까지 모은 것만 반환합니다.`);
-      break;
-    }
-    const url = `${DART_LIST_ENDPOINT}?crtfc_key=${DART_API_KEY}&bgn_de=${bgnDe}&end_de=${endDe}&page_no=${page}&page_count=100`;
-    const res = await fetchWithTimeout(url, {}, 8000);
-    if (!res.ok) throw new Error(`DART API 오류 (${res.status})`);
-    const json = await res.json();
-    if (json.status === "013") break; // 그날 공시 없음(정상)
-    if (json.status !== "000") throw new Error(`DART API 오류 (status ${json.status}): ${json.message || ""}`);
-    const list = Array.isArray(json.list) ? json.list : json.list ? [json.list] : [];
-    rows = rows.concat(list);
-    const totalPage = Number(json.total_page) || 1;
-    if (page >= totalPage) break;
-  }
+  const { rows } = await fetchDartDisclosuresDetailed(bgnDe, endDe);
   return rows;
 }
 
@@ -1797,6 +1885,38 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  // 진단용: ?debugDartStats=1[&bgn=YYYYMMDD&end=YYYYMMDD][&compare=1] 로 호출하면 공시 목록
+  // 수집이 빠짐없이 됐는지(조합별 total_page·받은 페이지·실패 페이지·소요 시간)를 보여줍니다.
+  // compare=1이면 같은 기간을 필터 없이 전체로도 받아서, 1차 필터 통과 공시가 서버 쪽
+  // 필터(코스피·코스닥 × B/I/E 유형) 때문에 빠진 게 없는지 비교합니다. Claude 호출 없음,
+  // 저장 안 함. DART 호출이 많아 운영에서는 CRON_SECRET 인증이 필요합니다.
+  if (req.query.debugDartStats) {
+    if (!requireCronSecret(req, res)) return;
+    try {
+      const bgnDe = req.query.bgn || kstDateStrOffset(-7);
+      const endDe = req.query.end || kstDateStrOffset(0);
+      const filtered = await fetchDartDisclosuresDetailed(bgnDe, endDe);
+      const notableFiltered = filterNotableDisclosures(filtered.rows);
+      const out = {
+        hasApiKey: !!DART_API_KEY, bgnDe, endDe,
+        filtered: { complete: filtered.complete, elapsedMs: filtered.elapsedMs, rawCount: filtered.rows.length, notableCount: notableFiltered.length, stats: filtered.stats },
+      };
+      if (req.query.compare) {
+        const full = await fetchDartDisclosuresDetailed(bgnDe, endDe, { combos: [{}], budgetMs: 30000, concurrency: 8 });
+        const notableFull = filterNotableDisclosures(full.rows);
+        const keys = new Set(notableFiltered.map((d) => d.rceptNo));
+        const fullKeys = new Set(notableFull.map((d) => d.rceptNo));
+        out.full = { complete: full.complete, elapsedMs: full.elapsedMs, rawCount: full.rows.length, notableCount: notableFull.length, stats: full.stats };
+        out.missingFromFiltered = notableFull.filter((d) => !keys.has(d.rceptNo));
+        out.extraInFiltered = notableFiltered.filter((d) => !fullKeys.has(d.rceptNo)).length;
+      }
+      res.status(200).json(out);
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+    return;
+  }
+
   // 진단용: ?debugDart=1 로 호출하면 1차 필터 + Claude 최종 선별·요약까지 전체 파이프라인을
   // 확인합니다 (Claude 호출 발생, 비용 있음 — 인증 필요. 노션에는 쓰지 않습니다).
   if (req.query.debugDart) {
@@ -2037,7 +2157,7 @@ module.exports = async function handler(req, res) {
     ]);
 
     // 2단계와 별도로 계속 진행되던 그룹 B를 이제 합류시킵니다. 대부분의 경우 그룹 B가
-    // 2단계보다 먼저 끝나 있어서(DART 20초 예산 상한 vs 시황 생성) 여기서 추가로
+    // 2단계보다 먼저 끝나 있어서(DART 25초 예산 상한 vs 시황 생성) 여기서 추가로
     // 기다리는 시간은 거의 없습니다.
     const [indexHistoryOutcome, macroOutcome, earningsOutcome, disclosuresOutcome, newsOutcome] = await groupBPromise;
     if (indexHistoryOutcome.status === "rejected") console.warn("지수 히스토리 누적 실패, 이 부분만 건너뜁니다:", indexHistoryOutcome.reason);
