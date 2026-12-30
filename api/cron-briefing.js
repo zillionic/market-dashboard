@@ -42,9 +42,6 @@
 // 단일 게이트가 있었는데, 미국은 정상 개장한 날에도 같이 멈춰서 없앴습니다).
 // -----------------------------------------------------------------------------
 
-const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
-const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
-
 // 외부 API 하나가 응답 없이 멈추면(타임아웃 없는 fetch는 Node에서 응답이 올 때까지
 // 무한정 대기) 이 함수 전체(maxDuration 60초)가 그대로 타임아웃으로 죽어서, 이번
 // 실행에서 다루는 모든 데이터(국내/해외 시황·지수·업종·캘린더)가 통째로 갱신
@@ -54,6 +51,7 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 // 계속 진행되게 합니다. (다른 api/*.js에도 동일 로직이 필요해 ../lib로 공유)
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
 const { callClaude, stripJsonFence, MODEL_MAIN, MODEL_LIGHT } = require("../lib/claude");
+const { redisGet, redisSet, redisCommand } = require("../lib/upstash");
 // 날짜별 아카이브(지난 시황 다시 보기) — 저장 구조·국내 업종 다음 날 채우기는 lib/archive.js 참고.
 const { captureLiveResponses, runArchiveStep } = require("../lib/archive");
 
@@ -87,27 +85,6 @@ const NOTION_STOCK_NEWS_TIMEOUT_MS = 18000;
 // 실제로 걸리는 시간에 가까운 값으로 낮췄습니다 — 그래도 진짜로 많이 지연된 실행
 // (elapsed 35초 이상)에서는 여전히 건너뛰어서 최소한의 안전판 역할은 유지합니다.
 const NOTION_STAGE_ESTIMATED_MS = 25000;
-
-async function redisSet(key, valueObj) {
-  const res = await fetchWithTimeout(`${UPSTASH_URL}/set/${encodeURIComponent(key)}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    body: JSON.stringify(valueObj),
-  }, 8000);
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Upstash 저장 실패 (${res.status}): ${text} | url=${UPSTASH_URL} tokenLen=${(UPSTASH_TOKEN||"").length}`);
-  }
-}
-
-async function redisGet(key) {
-  const res = await fetchWithTimeout(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-  }, 8000);
-  if (!res.ok) throw new Error(`Upstash 조회 실패 (${key}, ${res.status})`);
-  const json = await res.json();
-  return json.result ? JSON.parse(json.result) : null;
-}
 
 // ============================================================================
 // 지수 추이 히스토리 — 대시보드 스파크라인용으로 매일 종가를 누적 저장합니다
@@ -1532,18 +1509,6 @@ async function postToNotion(krSources, usSources, marketSection, stockNews, disc
 // 노션 단계 — 중복 방지·휴장일·실패 표시
 // ============================================================================
 // Upstash REST는 명령을 JSON 배열로 POST하면 그대로 실행합니다(SET ... NX EX 같은 옵션용).
-async function redisCommand(args) {
-  const res = await fetchWithTimeout(UPSTASH_URL, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    body: JSON.stringify(args),
-  }, 8000);
-  if (!res.ok) throw new Error(`Upstash 명령 실패 (${args[0]}, ${res.status})`);
-  const json = await res.json();
-  if (json.error) throw new Error(`Upstash 명령 오류 (${args[0]}): ${json.error}`);
-  return json.result;
-}
-
 // 같은 날짜 노트가 두 번 올라가지 않게 하는 표시. 크론이 한 번 더 호출되거나(재시도·지연
 // 실행) 수동으로 다시 돌려도, 이 표시가 있으면 Claude 호출 없이 노션 단계를 건너뜁니다
 // (2026-09-04에 같은 날짜가 두 번 올라간 적이 있음). 올리는 중 표시("posting")는 15분 뒤
@@ -1673,13 +1638,19 @@ async function runNotionStage({ krSources, usSources, notableDisclosuresThisWeek
 // (CRON_SECRET 자체를 아직 설정 안 하셨다면 이 보호는 적용되지 않습니다 — 파일 상단 안내 참고.)
 function requireCronSecret(req, res) {
   if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
-    res.status(401).json({ error: "Unauthorized — 비용이 발생하는 진단 라우트라 CRON_SECRET 인증이 필요합니다." });
+    res.status(401).json({ error: "Unauthorized — 진단 주소는 CRON_SECRET 인증이 필요합니다." });
     return false;
   }
   return true;
 }
 
 module.exports = async function handler(req, res) {
+  // 진단용 주소(?debug...)는 운영(CRON_SECRET 있음)에서는 크론 비밀값이 있어야 합니다.
+  // 예전엔 일부가 인증 없이 열려 있어서, 누구나 ?debugMacro=1&save=1 처럼 캐시를 덮어쓰거나
+  // DART·Finnhub 호출 한도를 쓰게 할 수 있었습니다(2026-12-30 수정). 미리보기 배포는
+  // CRON_SECRET이 없어서 예전처럼 브라우저로 바로 열립니다.
+  if (Object.keys(req.query || {}).some((k) => k.startsWith("debug")) && !requireCronSecret(req, res)) return;
+
   // 진단용: ?debugSectors=1 로 호출하면 Claude/Upstash 없이 Yahoo 섹터 지수 결과만 확인합니다
   // (비용 없음, 저장도 안 함 — CRON_SECRET 없이 브라우저로 바로 테스트 가능).
   if (req.query.debugSectors) {

@@ -107,7 +107,8 @@ module.exports = async function handler(req, res) {
       : null;
 
     // 캐시 없이 매번 새로 가져옵니다.
-    res.setHeader("Cache-Control", "no-store");
+    // 장중 1분 갱신 화면이라 20초만 CDN에 둡니다(여러 기기·탭이 열려 있어도 Yahoo 호출은 20초에 한 번).
+    res.setHeader("Cache-Control", "s-maxage=20, stale-while-revalidate=20");
 
     res.status(200).json({
       marketState,

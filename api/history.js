@@ -15,8 +15,6 @@
 //   }
 // -----------------------------------------------------------------------------
 
-const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
-const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 
 // Redis 키(공백 없음) → 대시보드가 쓰는 표시 이름 매핑
 const KEYS = {
@@ -28,21 +26,13 @@ const KEYS = {
   DOW: "DOW",
 };
 
-async function redisGet(key) {
-  const r = await fetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-  });
-  if (!r.ok) throw new Error(`Upstash 조회 실패 (${key}): ${r.status}`);
-  const json = await r.json();
-  return json.result ? JSON.parse(json.result) : [];
-}
-
 module.exports = async function handler(req, res) {
   try {
     const entries = await Promise.all(
-      Object.entries(KEYS).map(async ([redisKey, label]) => [label, await redisGet(`history:${redisKey}`)])
+      Object.entries(KEYS).map(async ([redisKey, label]) => [label, (await redisGet(`history:${redisKey}`)) || []])
     );
-    res.setHeader("Cache-Control", "no-store");
+    // 크론이 하루 한 번 쌓는 종가라 5분 CDN 캐시로 충분합니다.
+    res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
     res.status(200).json(Object.fromEntries(entries));
   } catch (err) {
     res.status(500).json({ error: String(err) });

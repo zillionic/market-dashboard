@@ -40,7 +40,8 @@ module.exports = async function handler(req, res) {
       fetchYield("DGS2"),
     ]);
 
-    res.setHeader("Cache-Control", "no-store");
+    // 하루 한 번(영업일 마감) 바뀌는 값이라 CDN에 30분 둡니다 — 예전엔 대시보드가 1분마다 FRED를 직접 불렀습니다.
+    res.setHeader("Cache-Control", "s-maxage=1800, stale-while-revalidate=3600");
     res.status(200).json({ us10y, us2y, updatedAt: new Date().toISOString() });
   } catch (err) {
     res.status(500).json({ error: String(err) });

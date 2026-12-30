@@ -661,6 +661,51 @@
   .wk-news a{ color: var(--ink); text-decoration:none; }
   .wk-news a:hover{ color: var(--gold); text-decoration:underline; }
   .wk-news .src{ color: var(--ink-faint); margin-left:6px; }
+  /* 시황 제목 옆 "(12/29 장)" — 시황 글이 어느 장을 다루는지(장중엔 위 실시간 지수와 날짜가 다름) */
+  .h3-date{ font-size:12px; font-weight:500; color: var(--ink-faint); margin-left:2px; }
+
+  /* ---------- 좁은 화면(폰) 정리 — 2026-12-30 ---------- */
+  #updatedAt{ margin-top:4px; }
+  .panel-head-right{ display:flex; align-items:center; gap:6px; }
+  .panel-toggle{ display:none; }
+  .cal-tab{ white-space:nowrap; }
+  /* 캘린더 탭: "이번 주 " 접두어는 탭 4개가 한 줄에 여유 있게 들어가는 폭에서만 보입니다
+     (예전엔 480px 이하에서만 숨겨서 481~600px에서 "이번 매크 주 로"처럼 글자가 깨졌음). */
+  @media (max-width: 640px){ .cal-tab .tab-prefix{ display:none; } }
+  @media (max-width: 860px){
+    .panel-toggle{
+      display:inline-flex; align-items:center; height:24px; padding:0 10px; border-radius:999px;
+      font-size:12px; font-weight:600; cursor:pointer;
+      background: var(--panel-2); color: var(--ink-dim); border:1px solid var(--line);
+    }
+    .panel-toggle:hover{ border-color: var(--gold); color: var(--ink); }
+    /* 접힌 상태: 미국 패널은 제목과 지수 카드만 */
+    body.us-collapsed #usPanel > :not(.panel-head):not(.index-row){ display:none; }
+    body.us-collapsed #usPanel .index-row{ margin-bottom:0; }
+  }
+  @media (max-width: 600px){
+    body{ padding-top: 16px; }
+    .masthead{ position:relative; align-items:flex-start; padding-bottom:12px; margin-bottom:14px; gap:8px; }
+    .masthead h1{ font-size:22px; }
+    .theme-toggle{ position:absolute; top:0; right:0; margin:0; }
+    .masthead .meta{ width:100%; text-align:left; display:flex; flex-wrap:wrap; align-items:center; column-gap:10px; row-gap:4px; }
+    .archive-picker{ width:100%; justify-content:flex-start; margin:0; }
+    .archive-picker select{ flex:1; min-width:0; }
+    .masthead .date, .market-status{ font-size:11.5px; margin:0; }
+    #updatedAt{ flex-basis:100%; margin:0; font-size:11px; }
+    .masthead .badge, .live-warn{ margin-top:0; }
+    .archive-note:empty{ display:none; }
+    .index-card .period, .badge, .live-warn{ font-size:11px; }
+  }
+  @media (max-width: 480px){
+    .panel, .wpanel{ padding:16px 14px; }
+    .index-row{ gap:8px; flex-wrap:nowrap; }
+    .index-card{ min-width:0; flex:1 1 0; padding:10px; }
+    .index-card .value{ font-size:15px; }
+    /* 등락 "▼81.54 (-1.56%)"가 카드 밖으로 삐져나오지 않게 두 줄 허용 */
+    .index-card .delta{ font-size:11.5px; white-space:normal; line-height:1.35; }
+    .index-card .period{ flex-wrap:wrap; gap:2px 6px; white-space:normal; }
+  }
 </style>
 </head>
 <body>
@@ -686,7 +731,7 @@
       <div class="archive-note" id="archiveNote"></div>
       <div class="date" id="todayDate">-</div>
       <div class="market-status" id="marketStatus"></div>
-      <div class="date" id="updatedAt" style="margin-top:4px;">-</div>
+      <div class="date" id="updatedAt">-</div>
       <div class="live-warn" id="liveDataWarn"></div>
       <span class="badge" id="modeBadge">-</span>
     </div>
@@ -805,7 +850,7 @@
       <div class="breadth-bars" id="kr-breadth"></div>
 
       <div class="briefing briefing-top">
-        <h3>시황</h3>
+        <h3>시황 <span class="h3-date" id="kr-briefing-date"></span></h3>
         <div id="kr-briefing"></div>
       </div>
 
@@ -818,13 +863,17 @@
       <div class="sectorlist" id="kr-sector-reasons"></div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="usPanel">
       <div class="panel-head" style="display:flex; justify-content:space-between; align-items:flex-end;">
         <div>
           <span class="eyebrow">United States</span>
           <h2>S&amp;P 500 · NASDAQ · DOW</h2>
         </div>
-        <span class="badge" id="usMarketBadge" style="margin-bottom:2px;"></span>
+        <div class="panel-head-right">
+          <span class="badge" id="usMarketBadge" style="margin-bottom:2px;"></span>
+          <!-- 좁은 화면(한 줄 배치)에서만 보입니다. 미국 쪽은 EG 대시보드에서 주로 보므로 폰에선 기본으로 접어둡니다. -->
+          <button type="button" class="panel-toggle" id="usToggle" onclick="toggleUsPanel()" aria-controls="usPanel" aria-expanded="false">펼치기</button>
+        </div>
       </div>
 
       <div class="index-row" id="us-index-row"></div>
@@ -836,7 +885,7 @@
       <div class="fx-spacer"></div>
 
       <div class="briefing briefing-top">
-        <h3>시황</h3>
+        <h3>시황 <span class="h3-date" id="us-briefing-date"></span></h3>
         <div id="us-briefing"></div>
       </div>
 
@@ -900,7 +949,7 @@
   <footer>
     <p id="footerSources"></p>
     <p id="cronHealthNote"></p>
-    <p>※ 이 페이지는 정적 파일입니다. 매일 아침 DATA 블록만 교체해서 재배포하면 최신 시황이 반영됩니다. 실시간 연동은 USE_LIVE_API를 켜고 fetchLiveData()를 채우면 됩니다.</p>
+    <p>※ 지수·환율은 화면이 열려 있는 동안 1분마다 갱신되고, 시황·업종 코멘트·캘린더는 매일 아침 전날 장 기준으로 만들어집니다.</p>
   </footer>
 
 </div>
@@ -911,17 +960,16 @@
   /* ============================================================
      0. 설정
      ============================================================ */
-  const USE_LIVE_API = true;           // KRX 업종지수는 실제로 연동됨. false로 바꾸면 스냅샷(DATA) 값만 사용.
+  const USE_LIVE_API = true;           // false로 바꾸면 API를 부르지 않습니다(화면 점검용).
 
   /* ============================================================
      0-1. 갱신 원칙
      -----------------------------------------------------------
-     - 거래일 아침: DATA 블록을 그날 마감(또는 최신) 시황으로 교체합니다.
-     - 주말·공휴일: DATA는 직전 거래일 값을 그대로 유지합니다.
-       화면 상단에는 오늘 날짜가 자동으로 표시되고, 휴장일이면
-       "휴장" 배지 + "최근 거래일 데이터 표시 중" 안내가 함께 뜹니다.
-     - 공휴일은 lib/marketHolidays.js의 KR 목록에 날짜만 추가하면
-       자동 반영됩니다(주말은 별도 추가 없이 자동 판별).
+     - 지수·환율·원자재: 화면이 열려 있는 동안 1분마다 API로 다시 받습니다.
+     - 시황 코멘트·업종 이유·캘린더: 매일 아침 크론(api/cron-briefing.js)이 전날 장 기준으로
+       만들어 Upstash에 두고, 화면은 그 값을 읽기만 합니다.
+     - 주말·공휴일엔 상단에 "휴장 · 최근 거래일 데이터 표시 중"이 뜹니다.
+       공휴일은 lib/marketHolidays.js의 KR 목록에 날짜만 추가하면 됩니다.
      ============================================================ */
   // 휴장일 목록은 lib/marketHolidays.js 한 곳에서 관리합니다(서버 API와 같은 파일).
   // 날짜·요일은 기기 시간대가 아니라 한국 시간으로 판정합니다.
@@ -958,100 +1006,49 @@
   }
 
   /* ============================================================
-     1. 일일 스냅샷 데이터
-     -> 매일 아침 이 블록만 최신 시황으로 교체하고 다시 배포하면 됩니다.
-     -> Claude에게 "오늘자 시황으로 DATA 갱신해줘"라고 요청하면 이 블록만 바꿔드립니다.
+     1. 화면 상태(DATA)
+     -> 처음엔 빈 값("—", "불러오는 중…")으로 시작하고, fetchLiveData()가 API 응답으로 채웁니다.
+        예전엔 2026-08-07 예시 숫자가 들어 있어서, 연동이 실패하면 그 숫자가 실제 값처럼 남았습니다.
      ============================================================ */
+  const LOADING_TEXT = "불러오는 중…";
+  const blankRow = (name) => ({ name, value: "—", delta: "", cls: "" });
   const DATA = {
-    updatedAt: "2026-08-07 15:30 KST · 국내·미국 정규장 마감 기준",
-    // cron-briefing.js가 FRED에서 매일 가져와 Upstash에 쌓아둔 값으로 fetchLiveData()가 채웁니다.
+    updatedAt: LOADING_TEXT,
+    // 아래 캘린더 4종은 cron-briefing.js가 매일 쌓아둔 값(api/calendar.js?type=daily)으로 채웁니다.
     macroCalendar: [],
-    // cron-briefing.js가 Finnhub·S&P 500 구성종목에서 매일 가져와 쌓아둔 값으로 fetchLiveData()가 채웁니다.
     earningsCalendar: [],
-    // cron-briefing.js가 DART에서 매일 가져와 기계적으로 필터링해 쌓아둔 값으로 fetchLiveData()가 채웁니다.
     disclosuresCalendar: [],
-    // cron-briefing.js가 네이버 뉴스·Finnhub에서 매일 가져와 기계필터+Claude 최종선별한 값으로 fetchLiveData()가 채웁니다.
     newsCalendar: [],
     // /api/briefing의 generatedAt — 크론이 마지막으로 "성공적으로" 실행된 시각 (실패 감지용).
     lastCronRun: null,
-    ticker: [
-      { name:"KOSPI",   value:"6,258.77",   delta:"▼37.61 (-0.60%)", cls:"down-kr" },
-      { name:"KOSDAQ",  value:"798.81",     delta:"▼2.86 (-0.36%)",  cls:"down-kr" },
-      { name:"USD/KRW", value:"1,416.10",   delta:"▼7.70원",         cls:"down-kr" },
-      { name:"S&P 500", value:"7,757.64",   delta:"▲47.68 (+0.62%)", cls:"up-us" },
-      { name:"NASDAQ",  value:"26,690.62",  delta:"▲342.27 (+1.30%)",cls:"up-us" },
-      { name:"DOW",     value:"54,036.93",  delta:"▲151.83 (+0.28%)",cls:"up-us" },
-      { name:"WTI",     value:"$63.42",     delta:"▼0.85 (-1.32%)",  cls:"down-us" },
-      { name:"GOLD",    value:"$2,345.60",  delta:"▲12.30 (+0.53%)", cls:"up-us" },
-      { name:"BTC",     value:"$114,320.00",delta:"▲1,204.50 (+1.06%)", cls:"up-us" },
-      { name:"VIX",     value:"15.42",      delta:"▼0.38 (-2.41%)",  cls:"down-us", badge: vixSentiment(15.42) },
-      { name:"US10Y",   value:"4.15%",      delta:"▲3bp",            cls:"up-us" },
-      { name:"US2Y",    value:"3.68%",      delta:"▼2bp",            cls:"down-us" },
-    ],
+    ticker: ["KOSPI", "KOSDAQ", "USD/KRW", "S&P 500", "NASDAQ", "DOW", "WTI", "GOLD", "BTC", "VIX", "US10Y", "US2Y"].map(blankRow),
     kr: {
-      indices: [
-        { name:"KOSPI",  value:"6,258.77", delta:"▼37.61 (-0.60%)", cls:"down-kr" },
-        { name:"KOSDAQ", value:"798.81",   delta:"▼2.86 (-0.36%)",  cls:"down-kr" },
-        { name:"USD/KRW", value:"1,416.10", delta:"▼7.70원", cls:"down-kr" },
-      ],
-      breadth: [
-        { market: "코스피", up: 554, down: 322 },
-        { market: "코스닥", up: 808, down: 829 },
-      ],
-      // cron-briefing.js가 매일 Upstash에 쌓는 실제 종가로 fetchLiveData()가 채웁니다.
-      // 20거래일이 다 쌓이기 전까지는 그만큼만 짧게 표시됩니다.
+      indices: ["KOSPI", "KOSDAQ", "USD/KRW"].map(blankRow),
+      breadth: [],
+      // cron-briefing.js가 매일 Upstash에 쌓는 실제 종가. 20거래일이 다 쌓이기 전까지는 그만큼만 짧게 표시됩니다.
       history: { KOSPI: [], KOSDAQ: [], "USD/KRW": [] },
-      sectorsTop: [
-        { name:"화학",       pct:4.37, reason:"S-Oil·한화솔루션·OCI홀딩스 등 정유·태양광 소재주 강세가 업종 전체를 견인" },
-        { name:"음식료·담배", pct:3.34, reason:"반도체 조정 국면 속 대형지수 부진을 피한 방어주 순환매 유입" },
-        { name:"제약",       pct:2.27, reason:"알테오젠 대형 기술수출(L/O) 훈풍에 업종 전반 동반 강세" },
-        { name:"오락·문화",  pct:2.04, reason:"콘텐츠·엔터 관련주로 순환매 자금 유입" },
-        { name:"부동산",     pct:1.28, reason:"금리 하락 기대가 리츠 등 자산주에 소폭 반영" },
-      ],
-      sectorsBottom: [
-        { name:"증권",    pct:-2.41, reason:"코스피 조정 국면에 브로커리지 업종 차익실현 매물" },
-        { name:"건설",    pct:-2.07, reason:"대형 프로젝트 모멘텀 부재 속 매물 출회" },
-        { name:"보험",    pct:-1.79, reason:"금리 하락 기대에 따른 이차마진 우려" },
-        { name:"통신",    pct:-1.72, reason:"방어주 성격에도 순환매 자금이 성장주로 이동" },
-        { name:"IT 서비스", pct:-1.61, reason:"CLARITY Act 표결 9월 연기 소식에 가상자산 연계 종목 약세" },
-      ],
-      briefing: "코스피 6,258.77(-0.60%)·코스닥 798.81(-0.36%), 7주 연속 하락 마감<br>연준 매파 발언·Alphabet 회사채 발행에 금리 부담 재부각, 美 고용보고서 관망세<br>반도체 숨고르기(삼성전자 +0.2%, SK하이닉스 -4.9%) 속 비반도체 장세, 상승 554개<br>배터리 강세 두드러짐(<strong>SK이노베이션 +10.8%</strong>, 삼성SDI +7.5%, 엘앤에프 +13.0%)<br>장마감 후 SK하이닉스 중간배당 공시에 반도체 시간외 반등"
+      sectorsTop: [],
+      sectorsBottom: [],
+      briefing: LOADING_TEXT,
     },
     us: {
-      indices: [
-        { name:"S&P 500", value:"7,757.64",  delta:"▲47.68 (+0.62%)",  cls:"up-us" },
-        { name:"NASDAQ",  value:"26,690.62", delta:"▲342.27 (+1.30%)", cls:"up-us" },
-        { name:"DOW",     value:"54,036.93", delta:"▲151.83 (+0.28%)", cls:"up-us" },
-      ],
-      // cron-briefing.js가 매일 Upstash에 쌓는 실제 종가로 fetchLiveData()가 채웁니다.
+      indices: ["S&P 500", "NASDAQ", "DOW"].map(blankRow),
       history: { "S&P 500": [], NASDAQ: [], DOW: [] },
-      sectorsTop: [
-        { name:"소재(Basic Materials)", pct:1.71, reason:"금리 하락 기대에 금·은 등 귀금속 및 광산주 강세, 달러 약세도 우호적" },
-        { name:"기술(Technology)",      pct:0.63, reason:"소프트웨어 실적 호조에 반등, 대형 기술주 콜옵션 수급도 우호적" },
-        { name:"부동산(Real Estate)",   pct:0.60, reason:"국채금리 하락에 배당 매력 부각, REIT로 저가 매수세 유입" },
-        { name:"산업재(Industrials)",   pct:0.55, reason:"금리 인하 기대에 경기민감주 전반 순환매 유입" },
-        { name:"헬스케어(Healthcare)",  pct:0.44, reason:"개별 실적 호조 종목 중심 완만한 강세" },
-      ],
-      sectorsBottom: [
-        { name:"에너지(Energy)",                     pct:-0.30, reason:"고용 쇼크發 금리 하락 기대에도 호르무즈 해협 협상 진전 소식에 유가 재차 하락 전환" },
-        { name:"커뮤니케이션서비스(Comm. Services)", pct:-0.02, reason:"Alphabet 250억$ 회사채 발행 소식에 금리 부담 우려로 약보합" },
-        { name:"필수소비재(Consumer Defensive)",     pct:0.04,  reason:"경기방어 성격에도 성장주 랠리에 상대적으로 소외, 사실상 보합" },
-        { name:"금융(Financial)",                    pct:0.14,  reason:"국채금리 변동성 확대 속 대형 은행주 약보합" },
-        { name:"유틸리티(Utilities)",                pct:0.29,  reason:"장중 한때 강세였으나 위험선호 심리 회복에 방어주 매력 약화, 마감 직전 상승분 반납" },
-      ],
-      briefing: "7월 비농업고용 -2.3만 건, 예상(+8만 건) 큰 폭 하회…5·6월도 10만 건+ 하향 수정<br>노동시장 냉각에도 침체보다 완만한 둔화로 해석, 9월 금리인상 기대 후퇴(CME 58%→42%)<br>국채금리·달러 하락 속 호르무즈 해협 협상 진전 소식까지 겹치며 상승폭 확대<br>S&amp;P500·나스닥 <strong>사상 최고치</strong>(다우 +0.28%, S&amp;P500 +0.62%, 나스닥 +1.30%, 필라델피아반도체 +2.56%)<br>메모리 스토리지주 약세 vs <strong>엔비디아·스페이스X·팔란티어</strong> 강세"
+      sectorsTop: [],
+      sectorsBottom: [],
+      briefing: LOADING_TEXT,
     },
-    sources: "출처: 국내 — 신한투자증권(t.me/shStrategy) / 해외 시황 — 미래에셋증권(t.me/ehdwl) · 해외 업종 등락률 — Finviz.com Group Screener"
+    sources: "출처: 국내 — 신한투자증권(t.me/shStrategy) / 해외 시황 — 미래에셋증권(t.me/ehdwl) · 해외 업종 등락률 — Yahoo Finance(S&P 500 섹터 지수)"
   };
+  // 첫 조회가 끝났는지(빈 칸을 "불러오는 중"으로 보일지 "불러오지 못함"으로 보일지 가르는 기준)
+  let initialLoadDone = false;
 
   /* ============================================================
      2. 실시간 API 연동 지점
      -----------------------------------------------------------
-     [국내 지수·업종] KRX Open API — /api/kr-sectors
-     [해외 지수]      stooq.com (무료, 키 불필요) — /api/us-indices
-     둘 다 실제로 연동되어 있습니다. USE_LIVE_API를 true로 켜면 페이지 로드 시
-     지수 값과 업종 TOP5/BOTTOM5 숫자를 최신 값으로 덮어씁니다.
-     시황 코멘트("briefing")과 업종별 "이유"는 여전히 수동(Claude 큐레이션)입니다.
+     [국내 업종·지수 마감값] KRX Open API — /api/kr-sectors
+     [국내·해외 지수 현재가] Yahoo Finance — /api/kr-indices, /api/us-indices
+     [시황 코멘트·캘린더]   크론이 만든 값(Upstash) — /api/briefing, /api/calendar?type=daily
      ============================================================ */
   const KR_SECTORS_API = "/api/kr-sectors"; // 같은 배포 안의 API이므로 상대경로 사용 (도메인 바뀌어도 그대로 작동)
   const KR_BREADTH_API = "/api/kr-breadth";
@@ -1060,15 +1057,31 @@
   const BRIEFING_API = "/api/briefing";
   const KR_SECTOR_REASONS_API = "/api/kr-sector-reasons";
   const HISTORY_API = "/api/history";
-  // macro-calendar.js/earnings-calendar.js/disclosures-calendar.js가 각각 따로
-  // 있었는데, Vercel Hobby 플랜의 서버리스 함수 12개 제한에 걸려서 api/calendar.js
-  // 하나로 합쳤습니다(?type=으로 구분).
-  const MACRO_CALENDAR_API = "/api/calendar?type=macro";
-  const EARNINGS_CALENDAR_API = "/api/calendar?type=earnings";
-  const DISCLOSURES_CALENDAR_API = "/api/calendar?type=disclosures";
-  const NEWS_CALENDAR_API = "/api/calendar?type=news";
+  // 매크로·실적·공시·뉴스 캘린더 4종은 크론이 하루 한 번 쓰는 값이라 한 번에 받습니다(api/calendar.js?type=daily).
+  const CALENDAR_DAILY_API = "/api/calendar?type=daily";
   const EXTRA_TICKERS_API = "/api/extra-tickers";
   const TREASURY_YIELDS_API = "/api/treasury-yields";
+
+  // 실시간 API 공통 조회: 성공하면 JSON, 실패(응답 오류·네트워크 오류)하면 콘솔 경고만 남기고 null.
+  // null은 "갱신 실패"로 세어 상단 경고에 반영되고, 화면은 이전 값을 그대로 둡니다.
+  async function fetchJsonOrNull(url, label){
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) { console.warn(`${label} 응답 실패:`, res.status); return null; }
+      return await res.json();
+    } catch (err) {
+      console.warn(`${label} 실시간 연동 실패, 이전 값을 유지합니다:`, err);
+      return null;
+    }
+  }
+  const fetchBreadthRaw = () => fetchJsonOrNull(KR_BREADTH_API, "국내 등락 비율");
+  const fetchUsIndicesRaw = () => fetchJsonOrNull(US_INDICES_API, "해외 지수");
+  const fetchKrIndicesRaw = () => fetchJsonOrNull(KR_INDICES_API, "국내 지수·환율");
+  const fetchBriefingRaw = () => fetchJsonOrNull(BRIEFING_API, "시황 코멘트");
+  const fetchHistoryRaw = () => fetchJsonOrNull(HISTORY_API, "추이 차트");
+  const fetchCalendarDailyRaw = () => fetchJsonOrNull(CALENDAR_DAILY_API, "캘린더(매크로·실적·공시·뉴스)");
+  const fetchExtraTickersRaw = () => fetchJsonOrNull(EXTRA_TICKERS_API, "원자재·VIX");
+  const fetchTreasuryYieldsRaw = () => fetchJsonOrNull(TREASURY_YIELDS_API, "국채 금리");
 
   function fmtNum(n, digits = 2){
     return n.toLocaleString("ko-KR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -1172,16 +1185,6 @@
   }
 
   // ---- [국내 등락 종목 비율] KRX Open API 전종목 시세 (실제 연동됨) ----
-  async function fetchBreadthRaw(){
-    try {
-      const res = await fetch(KR_BREADTH_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("kr-breadth API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("국내 등락 종목 비율 실시간 연동 실패, 스냅샷 값을 유지합니다:", err);
-      return null;
-    }
-  }
   function applyBreadth(j){
     if(!j || !j.kospi || !j.kosdaq) return;
     DATA.kr.breadth = [
@@ -1191,16 +1194,6 @@
   }
 
   // ---- [해외 지수] Yahoo Finance (실제 연동됨, 무료·키 불필요) ----
-  async function fetchUsIndicesRaw(){
-    try {
-      const res = await fetch(US_INDICES_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("us-indices API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("해외 지수 실시간 연동 실패, 스냅샷 값을 유지합니다:", err);
-      return null;
-    }
-  }
   function applyUsIndices(json){
     if(!json) return { usMarketState: null };
     const rows = [
@@ -1239,16 +1232,6 @@
   // ---- [국내 지수 값] Yahoo Finance (^KS11/^KQ11/KRW=X) — 장중엔 실시간, 마감 후엔 종가 ----
   // (업종 TOP5/BOTTOM5는 KRX API로 따로 받고, 이건 지수·환율 숫자만 담당. Yahoo 값이
   //  KRX보다 항상 늦게 적용되도록 applyKrMarket() 다음에 apply해서 KRX 위에 덮어씁니다.)
-  async function fetchKrIndicesRaw(){
-    try {
-      const res = await fetch(KR_INDICES_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("kr-indices API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("국내 지수 실시간 연동 실패, KRX 마감값을 유지합니다:", err);
-      return null;
-    }
-  }
   function applyKrIndices(json){
     if(!json) return { krMarketState: null, krIndexAsOfDate: null };
     const krMarketState = json.marketState;
@@ -1325,12 +1308,13 @@
   // 같고, 크론이 새 값을 쓴 뒤 최대 10분 안에 반영됩니다.
   const DAILY_DATA_TTL_MS = 10 * 60 * 1000;
   const dailyDataCache = {};
-  function withDailyCache(key, fetcher){
+  // isComplete: 일부 항목만 실패한 묶음 응답(캘린더)은 캐시하지 않고 다음 갱신 때 다시 받습니다.
+  function withDailyCache(key, fetcher, isComplete = () => true){
     return async function(){
       const hit = dailyDataCache[key];
       if (hit && Date.now() - hit.at < DAILY_DATA_TTL_MS) return hit.value;
       const value = await fetcher();
-      if (value !== null && value !== undefined) dailyDataCache[key] = { value, at: Date.now() };
+      if (value !== null && value !== undefined && isComplete(value)) dailyDataCache[key] = { value, at: Date.now() };
       return value;
     };
   }
@@ -1338,16 +1322,6 @@
   // ---- [시황 코멘트] 매일 아침 8시 Cron이 미리 만들어둔 요약을 읽어옵니다 ----
   // (이 호출 자체는 Claude를 부르지 않고 Upstash에서 저장된 값만 읽으므로 비용이 들지 않습니다.
   //  실제 생성은 하루 한 번, api/cron-briefing.js에서만 일어납니다.)
-  async function fetchBriefingRaw(){
-    try {
-      const res = await fetch(BRIEFING_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("briefing API 응답 실패 (아직 cron이 한 번도 안 돌았을 수 있음):", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("시황 코멘트 자동 갱신 실패, 스냅샷 값을 유지합니다:", err);
-      return null;
-    }
-  }
   function applyBriefing(j){
     if(!j) return;
     if (j.kr?.briefing) DATA.kr.briefing = j.kr.briefing;
@@ -1416,16 +1390,6 @@
 
   // ---- [지수 추이 히스토리] cron이 매일 쌓아둔 실제 종가 기록을 읽어옵니다 ----
   // 20거래일이 다 쌓이기 전까지는 그만큼만 짧게 표시됩니다 (목업으로 채우지 않음).
-  async function fetchHistoryRaw(){
-    try {
-      const res = await fetch(HISTORY_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("history API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("지수 추이 히스토리 실시간 연동 실패:", err);
-      return null;
-    }
-  }
 
   // 히스토리는 크론이 하루 한 번만 쌓아서, 장중엔 오늘자 포인트가 아예 없거나(정상)
   // 혹은 크론을 장중에 수동 실행한 경우 그 순간의 장중가에 고정돼버립니다(지수 카드는
@@ -1467,85 +1431,30 @@
   }
 
   // ---- [매크로 캘린더] cron이 FRED에서 매일 가져와 쌓아둔 다음 7일 발표 일정을 읽어옵니다 ----
-  async function fetchMacroRaw(){
-    try {
-      const res = await fetch(MACRO_CALENDAR_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("macro-calendar API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("매크로 캘린더 실시간 연동 실패:", err);
-      return null;
-    }
-  }
   function applyMacro(j){
     if(!j) return;
     if (Array.isArray(j.events)) DATA.macroCalendar = j.events;
   }
 
   // ---- [실적 캘린더] cron이 Finnhub·S&P 500 구성종목에서 매일 가져와 쌓아둔 이번 주 실적 발표 일정을 읽어옵니다 ----
-  async function fetchEarningsRaw(){
-    try {
-      const res = await fetch(EARNINGS_CALENDAR_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("earnings-calendar API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("실적 캘린더 실시간 연동 실패:", err);
-      return null;
-    }
-  }
   function applyEarnings(j){
     if(!j) return;
     if (Array.isArray(j.events)) DATA.earningsCalendar = j.events;
   }
 
   // ---- [공시 캘린더] cron이 DART에서 매일 가져와 기계적으로 필터링해 쌓아둔 최근 1주일 국내 주요 공시를 읽어옵니다 ----
-  async function fetchDisclosuresRaw(){
-    try {
-      const res = await fetch(DISCLOSURES_CALENDAR_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("disclosures-calendar API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("공시 캘린더 실시간 연동 실패:", err);
-      return null;
-    }
-  }
   function applyDisclosures(j){
     if(!j) return;
     if (Array.isArray(j.events)) DATA.disclosuresCalendar = j.events;
   }
 
   // ---- [뉴스] cron이 네이버 뉴스·Finnhub에서 매일 가져와 기계필터+Claude 최종선별해 쌓아둔 최근 뉴스를 읽어옵니다 ----
-  async function fetchNewsRaw(){
-    try {
-      const res = await fetch(NEWS_CALENDAR_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("news-calendar API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("뉴스 캘린더 실시간 연동 실패:", err);
-      return null;
-    }
-  }
   function applyNews(j){
     if(!j) return;
     if (Array.isArray(j.events)) DATA.newsCalendar = j.events;
   }
 
-  // ---- [해외 업종 등락률] Finviz — 공식 무료 API는 없음(Elite 구독형, finviz.com/elite). ----
-  // 브라우저에서 finviz.com/groups?g=sector&v=140 를 매일 열어서 옮기는 게 현재 방식.
-  // 자동화하려면 완전 무료 대안으로 섹터 ETF(XLB·XLK·XLRE·XLI·XLV·XLY·XLU·XLF·XLP·XLC·XLE) 일별 종가를
-  // stooq.com CSV로 받아 전일 대비 등락률을 직접 계산하는 방법이 있습니다 (us-indices.js와 같은 패턴).
-
   // ---- [유가·금·비트코인·VIX] 상단 티커에만 표시 (Yahoo Finance, 실제 연동됨) ----
-  async function fetchExtraTickersRaw(){
-    try {
-      const res = await fetch(EXTRA_TICKERS_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("extra-tickers API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("유가·금·비트코인·VIX 실시간 연동 실패, 스냅샷 값을 유지합니다:", err);
-      return null;
-    }
-  }
   // 시장에서 흔히 쓰는 눈금(15/20/30)으로 VIX 숫자를 한 단어 체감으로 바꿔줍니다.
   function vixSentiment(v){
     if (v < 15) return { text: "안정", bg: "rgba(var(--up-rgb),0.15)", color: "var(--us-up)", border: "rgba(var(--up-rgb),0.35)" };
@@ -1575,16 +1484,6 @@
   }
 
   // ---- [미국 국채금리] 10년물·2년물 — 하루 한 번(영업일 마감) 갱신되는 FRED 데이터입니다 ----
-  async function fetchTreasuryYieldsRaw(){
-    try {
-      const res = await fetch(TREASURY_YIELDS_API, { cache: "no-store" });
-      if (!res.ok) { console.warn("treasury-yields API 응답 실패:", res.status); return null; }
-      return await res.json();
-    } catch (err) {
-      console.warn("국채금리 실시간 연동 실패, 스냅샷 값을 유지합니다:", err);
-      return null;
-    }
-  }
   function applyTreasuryYields(json){
     if(!json) return;
     const rows = [
@@ -1643,27 +1542,25 @@
 
   const fetchBriefingCached = withDailyCache("briefing", fetchBriefingRaw);
   const fetchHistoryCached = withDailyCache("history", fetchHistoryRaw);
-  const fetchMacroCached = withDailyCache("macro", fetchMacroRaw);
-  const fetchEarningsCached = withDailyCache("earnings", fetchEarningsRaw);
-  const fetchDisclosuresCached = withDailyCache("disclosures", fetchDisclosuresRaw);
-  const fetchNewsCached = withDailyCache("news", fetchNewsRaw);
+  const fetchCalendarDailyCached = withDailyCache("calendarDaily", fetchCalendarDailyRaw, (v) => ["macro", "earnings", "disclosures", "news"].every((k) => v[k]));
 
   async function fetchLiveData(){
-    const results = await Promise.all([
+    const [krMarketResult, breadthJson, usIndicesJson, krIndicesJson, briefingJson, historyJson, calendarJson, extraTickersJson, treasuryYieldsJson] = await Promise.all([
       fetchKrMarketBoth(),
       fetchBreadthRaw(),
       fetchUsIndicesRaw(),
       fetchKrIndicesRaw(),
       fetchBriefingCached(),
       fetchHistoryCached(),
-      fetchMacroCached(),
+      fetchCalendarDailyCached(),
       fetchExtraTickersRaw(),
       fetchTreasuryYieldsRaw(),
-      fetchEarningsCached(),
-      fetchDisclosuresCached(),
-      fetchNewsCached(),
     ]);
-    const [krMarketResult, breadthJson, usIndicesJson, krIndicesJson, briefingJson, historyJson, macroJson, extraTickersJson, treasuryYieldsJson, earningsJson, disclosuresJson, newsJson] = results;
+    // 캘린더 묶음은 항목별로 실패할 수 있어서(그 항목만 null) 따로 꺼냅니다.
+    const cal = calendarJson || {};
+    const macroJson = cal.macro ?? null, earningsJson = cal.earnings ?? null, disclosuresJson = cal.disclosures ?? null, newsJson = cal.news ?? null;
+    // LIVE_FETCH_LABELS와 같은 순서
+    const results = [krMarketResult, breadthJson, usIndicesJson, krIndicesJson, briefingJson, historyJson, macroJson, extraTickersJson, treasuryYieldsJson, earningsJson, disclosuresJson, newsJson];
     const failedLabels = LIVE_FETCH_LABELS.filter((_, i) => results[i] === null);
 
     const { krBasDd } = applyKrMarket(krMarketResult);
@@ -1683,6 +1580,11 @@
     const sectorReasonsOk = await fetchAndApplyKrSectorReasons();
     if (!sectorReasonsOk) failedLabels.push("업종 상세 사유");
     renderLiveDataWarn(failedLabels);
+    // 첫 조회에서 시황을 못 받았으면 "불러오는 중"이 계속 남지 않게 바꿔둡니다(다음 갱신 때 다시 시도).
+    if (DATA.kr.briefing === LOADING_TEXT) DATA.kr.briefing = "시황 코멘트를 불러오지 못했어요.";
+    if (DATA.us.briefing === LOADING_TEXT) DATA.us.briefing = "시황 코멘트를 불러오지 못했어요.";
+    if (DATA.updatedAt === LOADING_TEXT) DATA.updatedAt = "지수를 불러오지 못했어요";
+    initialLoadDone = true;
   }
 
 
@@ -1728,6 +1630,8 @@
         sel.insertAdjacentHTML("beforeend", '<option value="" disabled>지난 기록 없음 (매일 아침 쌓여요)</option>');
         return;
       }
+      const todayEntry = !ARCHIVE_ENTRY && entries.find((e) => e.date === todayKstIso());
+      if (todayEntry) { BRIEFING_DATES = { kr: todayEntry.krDate || "", us: todayEntry.usDate || "" }; renderBriefingDates(); }
       entries.forEach((e) => {
         const opt = document.createElement("option");
         opt.value = e.date;
@@ -1761,7 +1665,7 @@
     }
   }
 
-  // 초기 DATA에 들어 있는 예시 값(2026-08-07)이 지난 기록에 섞여 보이지 않도록 비웁니다.
+  // 실시간 화면용 값이 지난 기록에 섞여 보이지 않도록 비웁니다.
   function resetDataForArchive(){
     const blank = (rows) => rows.forEach((r) => { r.value = "—"; r.delta = ""; r.cls = ""; delete r.badge; });
     blank(DATA.ticker); blank(DATA.kr.indices); blank(DATA.us.indices);
@@ -1782,6 +1686,7 @@
   function applyArchiveEntry(entry){
     const raw = entry.raw || {};
     const krBasDd = (entry.krDate || "").replace(/-/g, "");
+    BRIEFING_DATES = { kr: entry.krDate || "", us: entry.usDate || "" };
     resetDataForArchive();
 
     if (raw.kospi && raw.kosdaq) applyKrMarket({ kospiJson: raw.kospi, kosdaqJson: raw.kosdaq });
@@ -1968,13 +1873,15 @@
 
   // 시황 코멘트는 "줄1<br>줄2<br>..." 형태 문자열로 옵니다 (cron-briefing.js의 summarize() 참고).
   // <br>로 나눠서 노션처럼 불릿 목록으로 보여줍니다 — 한 줄만 오면 굳이 불릿 없이 그대로 표시.
+  // 크론이 만든 문장(Claude 출력)이라 <strong>·<br>만 살리고 나머지 태그는 글자로 보여줍니다.
   function renderBriefing(elId, text){
     const el = document.getElementById(elId);
     if(!el) return;
-    const lines = (text || "").split(/<br\s*\/?>/i).map(s => s.trim()).filter(Boolean);
+    const safe = safeBriefingHtml(text);
+    const lines = safe.split(/<br>/i).map(s => s.trim()).filter(Boolean);
     el.innerHTML = lines.length > 1
       ? `<ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul>`
-      : (text || "");
+      : safe;
   }
 
   function formatShortKoreanDate(iso){
@@ -1993,16 +1900,16 @@
     el.innerHTML = events.map(e => {
       // seriesId가 있으면(ISM 등 일부 제외 대부분) FRED 공식 시리즈 페이지로 링크합니다.
       const nameHtml = e.seriesId
-        ? `<a href="https://fred.stlouisfed.org/series/${encodeURIComponent(e.seriesId)}" target="_blank" rel="noopener">${e.name}</a>`
-        : e.name;
+        ? `<a href="https://fred.stlouisfed.org/series/${encodeURIComponent(e.seriesId)}" target="_blank" rel="noopener">${escapeHtml(e.name)}</a>`
+        : escapeHtml(e.name);
       return `
       <div class="macro-cal-item">
         <span class="date mono">${formatShortKoreanDate(e.date)}</span>
         <span class="name">${nameHtml}</span>
         <span class="value">
-          ${e.period ? `<span class="period mono">${e.period}</span>` : ""}
-          ${e.actual ? `<span class="actual mono">${e.actual}</span>` : ""}
-          ${e.previous ? `<span class="previous mono">(직전 ${e.previous})</span>` : ""}
+          ${e.period ? `<span class="period mono">${escapeHtml(e.period)}</span>` : ""}
+          ${e.actual ? `<span class="actual mono">${escapeHtml(e.actual)}</span>` : ""}
+          ${e.previous ? `<span class="previous mono">(직전 ${escapeHtml(e.previous)})</span>` : ""}
         </span>
       </div>
     `;
@@ -2169,7 +2076,7 @@
         <div class="macro-cal-item">
           <span class="date mono">${formatShortKoreanDate(iso)}</span>
           <span class="name">${nameHtml}</span>
-          <span class="value"><span class="period mono">${e.type}</span></span>
+          <span class="value"><span class="period mono">${escapeHtml(e.type)}</span></span>
         </div>
       `;
     }).join("");
@@ -2291,7 +2198,7 @@
       const c = heatTileColor(d.pct, maxAbs);
       return `
       <div class="heat-tile" style="background:${c.bg};" data-target="${reasonsId}-row-${i}">
-        <span class="name" style="color:${c.text}">${d.name}</span>
+        <span class="name" style="color:${c.text}">${escapeHtml(d.name)}</span>
         <span class="pct mono" style="color:${c.text}">${isPos ? '+' : ''}${d.pct.toFixed(2)}%</span>
       </div>`;
     }).join("");
@@ -2310,10 +2217,10 @@
       return `
       <div class="sector-row" id="${reasonsId}-row-${i}">
         <div class="head">
-          <span>${d.name}</span>
+          <span>${escapeHtml(d.name)}</span>
           <span class="mono pct ${isPos ? 'up-us' : 'down-us'}">${isPos ? '+' : ''}${d.pct.toFixed(2)}%</span>
         </div>
-        <div class="reason">${d.reason}</div>
+        <div class="reason">${escapeHtml(d.reason || "")}</div>
       </div>`;
     }).join("");
   }
@@ -2365,7 +2272,7 @@
     const history = (DATA[panel].history || {})[name] || [];
     const label = name; // 지수 이름을 그대로 표시 (KOSPI/KOSDAQ/USD-KRW/S&P 500 등 원문 티커 그대로, 번역 없음)
     document.getElementById(`${panel}-trend-label`).textContent =
-      history.length >= 2 ? `${label} ${history.length}거래일 추이` : `${label} 추이 (데이터 쌓는 중)`;
+      history.length >= 2 ? `${label} ${history.length}거래일 추이` : (initialLoadDone ? `${label} 추이 (데이터 쌓는 중)` : `${label} 추이`);
     renderTrendChart(`${panel}-trend`, history, "--gold");
   }
 
@@ -2373,7 +2280,9 @@
     const el = document.getElementById(elId);
     if(!el) return;
     if(!Array.isArray(history) || history.length < 2){
-      el.innerHTML = `<div class="trend-empty">아직 쌓인 거래일이 ${history.length}일뿐이라 차트를 그릴 수 없습니다. 매일 조금씩 채워집니다.</div>`;
+      el.innerHTML = !initialLoadDone
+        ? `<div class="trend-empty">${LOADING_TEXT}</div>`
+        : `<div class="trend-empty">아직 쌓인 거래일이 ${(history || []).length}일뿐이라 차트를 그릴 수 없습니다. 매일 조금씩 채워집니다.</div>`;
       return;
     }
 
@@ -2477,6 +2386,17 @@
     }).join("");
   }
 
+  // 시황 글이 다루는 장 날짜. 오늘 아침 기록(아카이브 목록의 오늘 항목)이나 보고 있는 지난 기록에서 가져옵니다.
+  let BRIEFING_DATES = { kr: "", us: "" };
+  function renderBriefingDates(){
+    [["kr", "kr-briefing-date"], ["us", "us-briefing-date"]].forEach(([k, id]) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = BRIEFING_DATES[k] ? `(${shortMd(BRIEFING_DATES[k])} 장)` : "";
+    });
+  }
+
+  function sectorEmptyText(){ return initialLoadDone ? "업종 등락을 불러오지 못했어요." : LOADING_TEXT; }
+
   function render(){
     renderDateStatus();
     document.getElementById("updatedAt").textContent = DATA.updatedAt;
@@ -2519,7 +2439,7 @@
     renderBreadthBars("kr-breadth", DATA.kr.breadth);
     renderBriefing("kr-briefing", krBriefingText());
     renderSectorSection("kr-sector-bars", "kr-sector-reasons", DATA.kr.sectorsTop, DATA.kr.sectorsBottom,
-      ARCHIVE_ENTRY && !ARCHIVE_ENTRY.krComplete ? "국내 업종 등락은 거래소(KRX)가 다음 날 아침에 올려서, 이 기록에는 다음 날 아침 자동으로 채워집니다." : "");
+      ARCHIVE_ENTRY && !ARCHIVE_ENTRY.krComplete ? "국내 업종 등락은 거래소(KRX)가 다음 날 아침에 올려서, 이 기록에는 다음 날 아침 자동으로 채워집니다." : sectorEmptyText());
     // 업종 숫자·이유가 어느 날 장 기준인지 표시합니다(KRX가 전날 장을 늦게 올리는 아침엔 그 전 장일 수 있음).
     const sectorDateEl = document.getElementById("kr-sector-date");
     if (sectorDateEl) {
@@ -2530,10 +2450,11 @@
     renderIndexRow("us-index-row", DATA.us.indices, "us");
     updateTrendChart("us");
     renderBriefing("us-briefing", DATA.us.briefing);
-    renderSectorSection("us-sector-bars", "us-sector-reasons", DATA.us.sectorsTop, DATA.us.sectorsBottom);
+    renderSectorSection("us-sector-bars", "us-sector-reasons", DATA.us.sectorsTop, DATA.us.sectorsBottom, sectorEmptyText());
 
     document.getElementById("footerSources").textContent = DATA.sources;
     renderCronHealth(ARCHIVE_ENTRY ? null : DATA.lastCronRun);
+    renderBriefingDates();
     renderArchiveNote();
   }
 
@@ -2634,7 +2555,9 @@
   function safeBriefingHtml(text){
     return escapeHtml(text || "")
       .replace(/&lt;(\/?)strong&gt;/gi, "<$1strong>")
-      .replace(/&lt;br\s*\/?&gt;/gi, "<br>");
+      .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
+      // 원문에 이미 들어 있던 &amp; 같은 문자 참조는 두 번 이스케이프되지 않게 되돌립니다.
+      .replace(/&amp;(amp|lt|gt|quot|#39|nbsp);/g, "&$1;");
   }
   function briefingListHtml(text){
     const lines = safeBriefingHtml(text).split(/<br>/i).map(s => s.trim()).filter(Boolean);
@@ -2722,7 +2645,8 @@
   // 시황 코멘트(크론 문장) + 수급 한 줄
   function krBriefingText(){
     const base = DATA.kr.briefing || "";
-    const c = FLOWS_DATA && FLOWS_DATA.comment ? safeBriefingHtml(FLOWS_DATA.comment) : "";
+    if (base === LOADING_TEXT) return base; // 시황이 오기 전엔 수급 한 줄만 따로 보이지 않게
+    const c = FLOWS_DATA && FLOWS_DATA.comment ? FLOWS_DATA.comment : ""; // renderBriefing이 한 번에 걸러냅니다
     return c ? (base ? `${base}<br>${c}` : c) : base;
   }
   function flowListHtml(rows){
@@ -2998,6 +2922,24 @@
     setTimeout(() => { btn.textContent = "텍스트로 복사"; }, 1800);
   }
 
+
+  /* ---------- 좁은 화면에서 미국 패널 접기/펼치기 (선택은 이 기기에 저장) ---------- */
+  const US_PANEL_STORAGE_KEY = "market-dashboard-us-panel";
+  function applyUsPanelState(expanded){
+    document.body.classList.toggle("us-collapsed", !expanded);
+    const btn = document.getElementById("usToggle");
+    if (btn) { btn.textContent = expanded ? "접기" : "펼치기"; btn.setAttribute("aria-expanded", expanded ? "true" : "false"); }
+  }
+  function toggleUsPanel(){
+    const expanded = document.body.classList.contains("us-collapsed");
+    applyUsPanelState(expanded);
+    try { localStorage.setItem(US_PANEL_STORAGE_KEY, expanded ? "open" : "closed"); } catch(err) { /* 저장 실패는 무시 */ }
+  }
+  function restoreUsPanelState(){
+    let saved = null;
+    try { saved = localStorage.getItem(US_PANEL_STORAGE_KEY); } catch(err) { /* 무시 */ }
+    applyUsPanelState(saved === "open"); // 기본은 접힘(넓은 화면에선 CSS가 접기를 무시하고 항상 다 보여줌)
+  }
   /* ============================================================
      5. 초기 실행
      ============================================================ */
@@ -3005,10 +2947,13 @@
     let savedTheme = "dark";
     try { savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "dark"; } catch(err) { /* 프라이빗 브라우징 등으로 접근 실패해도 기본값(다크)으로 진행 */ }
     applyTheme(savedTheme);
+    restoreUsPanelState();
     setView(CURRENT_VIEW); // 주간 요약으로 열었으면 오늘 화면을 먼저 숨기고 주간 데이터를 바로 부릅니다.
+    restoreSelectedTrend();
+    render(); // 데이터가 오기 전에도 칸마다 "불러오는 중…"을 먼저 보여줍니다(예전엔 1~2초간 "-"만 보였음).
     if (ARCHIVE_DATE) {
       const entry = await fetchArchiveEntry(ARCHIVE_DATE);
-      if (entry) { ARCHIVE_ENTRY = entry; applyArchiveEntry(entry); }
+      if (entry) { ARCHIVE_ENTRY = entry; applyArchiveEntry(entry); initialLoadDone = true; }
       else archiveNoticeText = `${ARCHIVE_DATE} 기록을 찾지 못해 오늘 화면을 보여드려요.`;
     }
     loadRotationPanel(); // 기다리지 않음 — 서버가 하루 단위로 캐시합니다.
@@ -3016,7 +2961,7 @@
     loadKrEarnings(); // 기다리지 않음 — 서버가 30분 단위로 갱신합니다.
     populateArchiveSelect(); // 기다리지 않음 — 목록이 늦게 와도 화면은 먼저 그립니다.
     if(USE_LIVE_API && !ARCHIVE_ENTRY){ await fetchLiveData(); }
-    restoreSelectedTrend();
+    initialLoadDone = true;
     render();
     initTickerDrag();
     initListDrag("macroCalList");
