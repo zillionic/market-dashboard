@@ -1793,6 +1793,13 @@
   let tickerDragStartX = 0;
   let tickerDragStartOffset = 0;
   let tickerLastFrameTime = null;
+  let tickerSpeedMultiplier = 1; // 숨은 게임(game/moonGame.js)이 점수에 따라 올림, 끝나면 1로 복구
+  let tickerGameActive = false;  // 게임 중엔 마우스가 티커 위에 있어도 멈추지 않음(장애물과 속도 맞춤)
+  window.DASH_TICKER = {
+    baseSpeed: TICKER_SPEED_PX_PER_SEC,
+    setSpeedMultiplier(m){ tickerSpeedMultiplier = (Number.isFinite(m) && m > 0) ? m : 1; },
+    setGameActive(on){ tickerGameActive = !!on; },
+  };
 
   function applyTickerTransform(){
     const el = document.getElementById("ticker");
@@ -1800,9 +1807,9 @@
   }
 
   function tickerFrame(now){
-    if (tickerHalfWidth > 0 && !tickerDragging && !tickerHoverPaused && tickerLastFrameTime !== null) {
+    if (tickerHalfWidth > 0 && !tickerDragging && (!tickerHoverPaused || tickerGameActive) && tickerLastFrameTime !== null) {
       const dt = (now - tickerLastFrameTime) / 1000;
-      tickerOffset = ((tickerOffset + TICKER_SPEED_PX_PER_SEC * dt) % tickerHalfWidth + tickerHalfWidth) % tickerHalfWidth;
+      tickerOffset = ((tickerOffset + TICKER_SPEED_PX_PER_SEC * tickerSpeedMultiplier * dt) % tickerHalfWidth + tickerHalfWidth) % tickerHalfWidth;
       applyTickerTransform();
     }
     tickerLastFrameTime = now;
@@ -2988,6 +2995,9 @@
     startAutoRefresh();
   })();
 </script>
+<!-- 숨은 미니게임: 입력창 밖에서 moon 입력 (캐릭터 그림은 game/moonSprites.js) -->
+<script src="/game/moonSprites.js" defer></script>
+<script src="/game/moonGame.js" defer></script>
 
 </body>
 </html>
