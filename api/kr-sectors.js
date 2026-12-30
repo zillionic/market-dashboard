@@ -38,6 +38,7 @@
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
 const { isCompositeOrSizeIndex, fetchSectorHistory, buildRotation, weekdaysBack, basDdToDate, LOOKBACK_WEEKDAYS } = require("../lib/krxSectors");
 const { isPreviewEnv, sampleSectorHistory } = require("../lib/previewFixture");
+const { fetchFlows } = require("../lib/krxFlows");
 
 const ENDPOINTS = {
   KOSPI: "https://data-dbg.krx.co.kr/svc/apis/idx/kospi_dd_trd",
@@ -145,8 +146,35 @@ async function handleRotation(req, res) {
   }
 }
 
+
+// 국내 외국인·기관 수급 (?view=flows[&basDd=YYYYMMDD]) — 규칙·출처는 lib/krxFlows.js 참고.
+// basDd를 주면 그 장 기준(지난 기록 화면용), 없으면 자료가 나온 가장 최근 장(18:00 KST 전에는 전 거래일부터) 기준입니다.
+async function handleFlows(req, res) {
+  const basDd = req.query.basDd;
+  if (basDd !== undefined && !/^\d{8}$/.test(basDd)) {
+    res.status(400).json({ error: "basDd는 YYYYMMDD 형식이어야 합니다." });
+    return;
+  }
+  try {
+    const flows = await fetchFlows({ basDd });
+    if (!flows.basDd) {
+      res.setHeader("Cache-Control", "s-maxage=300");
+      res.status(404).json({ error: basDd ? `${basDd} 수급 자료가 없습니다(휴장일이거나 아직 미발표).` : "최근 7거래일 안에서 수급 자료를 찾지 못했습니다.", tried: flows.tried });
+      return;
+    }
+    const complete = flows.markets.KOSPI && flows.markets.KOSDAQ && !flows.errors.length;
+    // 지난 장 자료는 바뀌지 않아 길게, 최근 장은 30분, 일부가 빠졌으면 5분만 캐시합니다.
+    const cache = !complete ? "s-maxage=300" : basDd ? "s-maxage=86400" : "s-maxage=1800, stale-while-revalidate=600";
+    res.setHeader("Cache-Control", cache);
+    res.status(200).json({ ...flows, updatedAt: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.query.view === "rotation") return handleRotation(req, res);
+  if (req.query.view === "flows") return handleFlows(req, res);
 
   const AUTH_KEY = process.env.KRX_AUTH_KEY;
   if (!AUTH_KEY) {

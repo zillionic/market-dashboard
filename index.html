@@ -557,6 +557,28 @@
   .rot-table td.cat{ font-family:inherit; font-weight:600; }
   .cat-주도{ color: var(--kr-up); } .cat-개선{ color: var(--gold); } .cat-둔화{ color: var(--ink-dim); } .cat-소외{ color: var(--kr-down); }
 
+
+  /* 국내 수급(외국인·기관). 표·상자는 업종 로테이션(.rot-*)과 같은 모양을 씁니다. */
+  .flow-mkt-tabs{ display:flex; gap:6px; }
+  .flow-mkt-tabs .view-tab{ font-size:12.5px; padding:5px 12px; }
+  .flow-totals{ display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:14px; }
+  .flow-total{ border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:10px 12px; }
+  .flow-total .lbl{ font-size:11.5px; color: var(--ink-faint); }
+  .flow-total .val{ font-family:'JetBrains Mono', monospace; font-size:17px; font-weight:600; margin-top:3px; }
+  .flow-grid{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:18px; }
+  @media (max-width: 640px){ .flow-grid{ grid-template-columns: 1fr; } .flow-totals .val{ font-size:15px; } }
+  .flow-box h3{ font-size:13.5px; font-weight:700; margin-bottom:8px; }
+  .flow-cols{ display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  @media (max-width: 420px){ .flow-cols{ grid-template-columns: 1fr; } }
+  .flow-cols .cap{ font-size:11px; color: var(--ink-faint); margin-bottom:4px; }
+  .flow-list{ list-style:none; margin:0; padding:0; }
+  .flow-list li{ display:flex; justify-content:space-between; align-items:baseline; gap:6px; font-size:12.5px;
+    padding:4px 0; border-bottom:1px solid var(--line-soft); }
+  .flow-list li:last-child{ border-bottom:none; }
+  .flow-list .nm{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .flow-list .nm .chg{ font-family:'JetBrains Mono', monospace; font-size:10.5px; margin-left:4px; }
+  .flow-list .amt{ font-family:'JetBrains Mono', monospace; font-size:12px; white-space:nowrap; }
+
   /* 주간 요약 */
   .wk-controls{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .wk-controls select, .wk-btn{
@@ -766,6 +788,23 @@
       <span class="sample-flag" id="krRotationSample" hidden>미리보기 예시 숫자</span>
     </div>
     <div id="krRotationBody"></div>
+  </section>
+
+
+  <!-- 국내 수급: 전날 장 외국인·기관 순매수. 종목은 코스피200·코스닥150 구성종목만. 데이터는 /api/kr-sectors?view=flows -->
+  <section class="wpanel daily-only" id="krFlowsPanel">
+    <div class="wpanel-head">
+      <div>
+        <span class="eyebrow">Korea Investor Flows</span>
+        <h2>국내 수급 (외국인·기관)</h2>
+        <div class="basis" id="krFlowsBasis">불러오는 중…</div>
+      </div>
+      <div class="flow-mkt-tabs" role="tablist" aria-label="시장 선택">
+        <button type="button" class="view-tab active" data-mkt="KOSPI" onclick="setFlowsMarket('KOSPI')">코스피200</button>
+        <button type="button" class="view-tab" data-mkt="KOSDAQ" onclick="setFlowsMarket('KOSDAQ')">코스닥150</button>
+      </div>
+    </div>
+    <div id="krFlowsBody"></div>
   </section>
 
   <!-- 주간 요약(MP회의 준비용). 데이터는 /api/briefing?weekly=1&week=YYYY-MM-DD -->
@@ -2316,7 +2355,7 @@
     renderIndexRow("kr-index-row", DATA.kr.indices, "kr");
     updateTrendChart("kr");
     renderBreadthBars("kr-breadth", DATA.kr.breadth);
-    renderBriefing("kr-briefing", DATA.kr.briefing);
+    renderBriefing("kr-briefing", krBriefingText());
     renderSectorSection("kr-sector-bars", "kr-sector-reasons", DATA.kr.sectorsTop, DATA.kr.sectorsBottom,
       ARCHIVE_ENTRY && !ARCHIVE_ENTRY.krComplete ? "국내 업종 등락은 거래소(KRX)가 다음 날 아침에 올려서, 이 기록에는 다음 날 아침 자동으로 채워집니다." : "");
     // 업종 숫자·이유가 어느 날 장 기준인지 표시합니다(KRX가 전날 장을 늦게 올리는 아침엔 그 전 장일 수 있음).
@@ -2493,6 +2532,97 @@
       initListDrag("krRotationTableWrap");
     } catch (err) {
       basisEl.textContent = "업종 로테이션을 불러오지 못했어요.";
+      bodyEl.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+
+  /* ============================================================
+     4-c. 국내 수급(외국인·기관)
+     ------------------------------------------------------------
+     /api/kr-sectors?view=flows[&basDd=YYYYMMDD] (lib/krxFlows.js). 18:00 KST 전에는 전 거래일 장 기준.
+     종목 순위는 코스피200·코스닥150 구성종목만, 업종별 합계는 시장 전체 종목. 시황 코멘트 맨 끝에
+     서버가 만든 수급 한 줄(flows.comment)을 붙입니다. 지난 기록은 그 기록에 저장된 수급을 먼저 쓰고,
+     없으면 그 기록의 국내 장 날짜로 다시 받습니다.
+     ============================================================ */
+  const FLOWS_API = "/api/kr-sectors?view=flows";
+  let FLOWS_DATA = null;
+  let FLOWS_MARKET = "KOSPI";
+
+  function fmtEok(v){
+    if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+    const e = Math.round(v / 1e8);
+    return `${e > 0 ? "+" : e < 0 ? "−" : ""}${Math.abs(e).toLocaleString("ko-KR")}억원`;
+  }
+  // 시황 코멘트(크론 문장) + 수급 한 줄
+  function krBriefingText(){
+    const base = DATA.kr.briefing || "";
+    const c = FLOWS_DATA && FLOWS_DATA.comment ? safeBriefingHtml(FLOWS_DATA.comment) : "";
+    return c ? (base ? `${base}<br>${c}` : c) : base;
+  }
+  function flowListHtml(rows){
+    if (!rows || !rows.length) return `<div class="rot-empty">해당 종목 없음</div>`;
+    return `<ul class="flow-list">${rows.map(r => `
+      <li><span class="nm" title="${escapeHtml(r.sector || "")}">${escapeHtml(r.name)}<span class="chg ${signCls(r.chg)}">${fmtPct(r.chg, 1)}</span></span>
+      <span class="amt ${signCls(r.value)}">${fmtEok(r.value)}</span></li>`).join("")}</ul>`;
+  }
+  function flowsHtml(f, market){
+    const m = f.markets && f.markets[market];
+    if (!m) return `<div class="sector-empty">${market === "KOSPI" ? "코스피" : "코스닥"} 수급을 불러오지 못했어요.</div>`;
+    const t = m.totals || {};
+    const totals = [["외국인", t.foreign], ["기관", t.inst], ["개인", t.indiv]].map(([lbl, v]) =>
+      `<div class="flow-total"><div class="lbl">${lbl} · 시장 전체</div><div class="val ${signCls(v)}">${fmtEok(v)}</div></div>`).join("");
+    const box = (title, d) => `
+      <div class="rot-box flow-box"><h3>${title}</h3>
+        <div class="flow-cols">
+          <div><div class="cap">순매수 상위</div>${flowListHtml(d && d.buy)}</div>
+          <div><div class="cap">순매도 상위</div>${flowListHtml(d && d.sell)}</div>
+        </div></div>`;
+    const rows = (m.sectors || []).map(s => `
+      <tr><td class="name">${escapeHtml(s.name)}</td>
+        <td class="${signCls(s.foreign)}">${fmtEok(s.foreign)}</td>
+        <td class="${signCls(s.inst)}">${fmtEok(s.inst)}</td>
+        <td class="${signCls(s.sum)}">${fmtEok(s.sum)}</td></tr>`).join("");
+    const mktName = market === "KOSPI" ? "코스피" : "코스닥";
+    return `<div class="flow-totals">${totals}</div>
+      <div class="flow-grid">${box(`외국인 · ${escapeHtml(m.universe)}`, m.foreign)}${box(`기관 · ${escapeHtml(m.universe)}`, m.inst)}</div>
+      <div class="sub">${mktName} 업종별 순매수 · 외국인+기관 합계 큰 순 (시장 전체 종목)</div>
+      <div class="rot-table-wrap" id="krFlowsTableWrap"><table class="rot-table">
+        <thead><tr><th>업종</th><th>외국인</th><th>기관</th><th>합계</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <div class="muted-note">종목 옆 작은 숫자는 그날 주가 등락률. ${escapeHtml(f.method || "")}</div>`;
+  }
+  function renderFlowsPanel(){
+    const bodyEl = document.getElementById("krFlowsBody");
+    if (!bodyEl || !FLOWS_DATA) return;
+    document.querySelectorAll("#krFlowsPanel .flow-mkt-tabs .view-tab").forEach(b => b.classList.toggle("active", b.dataset.mkt === FLOWS_MARKET));
+    bodyEl.innerHTML = flowsHtml(FLOWS_DATA, FLOWS_MARKET);
+    initListDrag("krFlowsTableWrap");
+  }
+  function setFlowsMarket(mkt){
+    FLOWS_MARKET = mkt === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
+    renderFlowsPanel();
+  }
+  async function loadFlowsPanel(){
+    const basisEl = document.getElementById("krFlowsBasis");
+    const bodyEl = document.getElementById("krFlowsBody");
+    if (!basisEl || !bodyEl) return;
+    const basDd = ARCHIVE_ENTRY && ARCHIVE_ENTRY.krDate ? ARCHIVE_ENTRY.krDate.replace(/-/g, "") : "";
+    try {
+      let f = ARCHIVE_ENTRY && ARCHIVE_ENTRY.raw && ARCHIVE_ENTRY.raw.flows;
+      if (!(f && f.basDd && (!basDd || f.basDd === basDd))) {
+        const res = await fetch(basDd ? `${FLOWS_API}&basDd=${encodeURIComponent(basDd)}` : FLOWS_API);
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || `수급 조회 실패 (${res.status})`);
+        f = json;
+      }
+      FLOWS_DATA = f;
+      basisEl.textContent = `${shortMd(basDdToIso(f.basDd))} 장 기준 · 종목은 코스피200·코스닥150 구성종목 · 금액은 순매수 거래대금`;
+      renderFlowsPanel();
+      renderBriefing("kr-briefing", krBriefingText());
+    } catch (err) {
+      basisEl.textContent = "수급을 불러오지 못했어요.";
       bodyEl.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
     }
   }
@@ -2715,6 +2845,7 @@
       else archiveNoticeText = `${ARCHIVE_DATE} 기록을 찾지 못해 오늘 화면을 보여드려요.`;
     }
     loadRotationPanel(); // 기다리지 않음 — 서버가 하루 단위로 캐시합니다.
+    loadFlowsPanel(); // 기다리지 않음 — 서버가 캐시합니다. 시황 코멘트에 수급 한 줄도 여기서 붙습니다.
     populateArchiveSelect(); // 기다리지 않음 — 목록이 늦게 와도 화면은 먼저 그립니다.
     if(USE_LIVE_API && !ARCHIVE_ENTRY){ await fetchLiveData(); }
     restoreSelectedTrend();
