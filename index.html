@@ -506,8 +506,9 @@
     .ext-link{ width:32px; padding:0; }
     .ext-link .ext-label{ display:none; }
   }
-  body.view-weekly .daily-only{ display:none !important; }
+  body.view-weekly .daily-only, body.view-flows .daily-only{ display:none !important; }
   body:not(.view-weekly) #weeklyView{ display:none; }
+  body:not(.view-flows) #krFlowsPanel{ display:none; }
 
   /* 넓은 패널(국내 업종 로테이션·주간 요약). .panel은 PC 폭에서 subgrid 규칙이 걸려 있어서 따로 둡니다. */
   .wpanel{
@@ -643,6 +644,7 @@
 
   <nav class="view-tabs" aria-label="보기 전환">
     <button type="button" class="view-tab" data-view="daily" onclick="setView('daily')">오늘 시황</button>
+    <button type="button" class="view-tab" data-view="flows" onclick="setView('flows')">수급</button>
     <button type="button" class="view-tab" data-view="weekly" onclick="setView('weekly')">주간 요약</button>
     <div class="ext-links">
       <a class="ext-link" href="https://tudoryoon.github.io/EG_Dashboard/#/daily-briefing" target="_blank" rel="noopener noreferrer"
@@ -791,8 +793,8 @@
   </section>
 
 
-  <!-- 국내 수급: 전날 장 외국인·기관 순매수. 종목은 코스피200·코스닥150 구성종목만. 데이터는 /api/kr-sectors?view=flows -->
-  <section class="wpanel daily-only" id="krFlowsPanel">
+  <!-- 국내 수급 탭(?view=flows): 전날 장 외국인·기관 순매수. 종목은 코스피200·코스닥150 구성종목만. 데이터는 /api/kr-sectors?view=flows -->
+  <section class="wpanel" id="krFlowsPanel">
     <div class="wpanel-head">
       <div>
         <span class="eyebrow">Korea Investor Flows</span>
@@ -1686,8 +1688,13 @@
     }
   }
 
+  // 날짜를 바꿔도 보던 탭(수급 등)은 그대로 둡니다.
   function onArchiveSelect(date){
-    location.href = date ? `?date=${encodeURIComponent(date)}` : location.pathname;
+    const params = new URLSearchParams();
+    if (date) params.set("date", date);
+    if (typeof CURRENT_VIEW !== "undefined" && CURRENT_VIEW !== "daily") params.set("view", CURRENT_VIEW);
+    const qs = params.toString();
+    location.href = qs ? `?${qs}` : location.pathname;
   }
 
   async function fetchArchiveEntry(date){
@@ -2442,6 +2449,7 @@
        캐시하므로 60초 자동 갱신에는 넣지 않았습니다. 지난 기록(?date=)을 보면 그 기록의 국내 장
        날짜 기준으로 다시 계산합니다.
      - 주간 요약: /api/briefing?weekly=1&week=YYYY-MM-DD. ?view=weekly 로 바로 열 수 있습니다.
+     - 수급: ?view=flows 로 바로 열 수 있습니다(4-c 참고).
      ============================================================ */
   const ROTATION_API = "/api/kr-sectors?view=rotation";
   const WEEKLY_API = "/api/briefing?weekly=1";
@@ -2451,7 +2459,8 @@
     { key: "둔화", cls: "fade", rule: "1달은 강했지만 최근 1주 약해짐" },
     { key: "소외", cls: "lag", rule: "1주·1달 모두 코스피보다 약함" },
   ];
-  let CURRENT_VIEW = new URLSearchParams(location.search).get("view") === "weekly" ? "weekly" : "daily";
+  const VIEWS = ["daily", "flows", "weekly"]; // 탭 순서: 오늘 시황 | 수급 | 주간 요약
+  let CURRENT_VIEW = (() => { const v = new URLSearchParams(location.search).get("view"); return VIEWS.includes(v) ? v : "daily"; })();
   let WEEKLY_DATA = null;
   let weeklyLoadedFor = undefined;
 
@@ -2629,11 +2638,12 @@
   }
 
   function setView(view){
-    CURRENT_VIEW = view === "weekly" ? "weekly" : "daily";
+    CURRENT_VIEW = VIEWS.includes(view) ? view : "daily";
     document.body.classList.toggle("view-weekly", CURRENT_VIEW === "weekly");
-    document.querySelectorAll(".view-tab").forEach(b => b.classList.toggle("active", b.dataset.view === CURRENT_VIEW));
+    document.body.classList.toggle("view-flows", CURRENT_VIEW === "flows");
+    document.querySelectorAll(".view-tabs .view-tab").forEach(b => b.classList.toggle("active", b.dataset.view === CURRENT_VIEW));
     const params = new URLSearchParams(location.search);
-    if (CURRENT_VIEW === "weekly") params.set("view", "weekly"); else params.delete("view");
+    if (CURRENT_VIEW !== "daily") params.set("view", CURRENT_VIEW); else params.delete("view");
     const qs = params.toString();
     history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
     if (CURRENT_VIEW === "weekly" && weeklyLoadedFor === undefined) {
