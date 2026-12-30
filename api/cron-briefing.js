@@ -54,6 +54,7 @@ const { callClaude, stripJsonFence, MODEL_MAIN, MODEL_LIGHT } = require("../lib/
 const { redisGet, redisSet, redisCommand } = require("../lib/upstash");
 // 날짜별 아카이브(지난 시황 다시 보기) — 저장 구조·국내 업종 다음 날 채우기는 lib/archive.js 참고.
 const { captureLiveResponses, runArchiveStep } = require("../lib/archive");
+const { notionSkipReason } = require("../lib/notionSchedule");
 
 // vercel.json의 maxDuration(초 단위)과 반드시 일치시켜야 하는 값. 아래 시간 예산
 // 가드가 이 값을 기준으로 "지금 노션 단계를 시작해도 안전한지"를 판단합니다.
@@ -1528,24 +1529,14 @@ async function postNotionNotice(reason) {
   ]);
 }
 
-function isKstWeekend() {
-  const day = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Seoul" })).getDay();
-  return day === 0 || day === 6;
-}
-
 async function runNotionStage({ krSources, usSources, notableDisclosuresThisWeek, elapsedBeforeNotionMs, force = false }) {
   if (!(NOTION_API_KEY && NOTION_PAGE_ID && NOTION_ANCHOR_BLOCK_ID)) {
     return { skipped: true, reason: "NOTION_API_KEY/NOTION_PAGE_ID/NOTION_ANCHOR_BLOCK_ID 미설정" };
   }
-  // 둘 다 없으면 주말·양쪽 휴장일이라 안내도 남기지 않습니다(매주 토·일 안내가 쌓이지 않게).
-  if (krSources.length === 0 && usSources.length === 0) {
-    return { skipped: true, reason: "국내·해외 시황 원문이 모두 없어 노션 업데이트를 건너뜁니다(주말·휴장일)." };
-  }
-  // 한쪽만 있는 날: 평일이면 국내만 휴장(설·추석 등)이거나 미국만 휴장인 날이라 있는 쪽만으로
-  // 노트를 씁니다. 주말엔 예전처럼 건너뜁니다(주말에 남은 직전 거래일 원문으로 노트가 생기지 않게).
-  if ((krSources.length === 0 || usSources.length === 0) && isKstWeekend()) {
-    return { skipped: true, reason: "주말이라 한쪽 시황 원문만으로는 노트를 쓰지 않습니다." };
-  }
+  // 원문이 둘 다 없는 날(월요일·일요일·양쪽 휴장)과 일요일은 안내 없이 건너뜁니다. 한쪽만 있는
+  // 날(국내만·미국만 휴장)은 토요일 포함 있는 쪽만으로 씁니다. 규칙과 이유는 lib/notionSchedule.js.
+  const skipReason = notionSkipReason({ krCount: krSources.length, usCount: usSources.length });
+  if (skipReason) return { skipped: true, reason: skipReason };
 
   const today = todayKSTCompact();
   const postedKey = notionPostedKey(today);
