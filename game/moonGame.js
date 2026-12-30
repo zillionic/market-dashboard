@@ -7,8 +7,12 @@
 // - 닫기: Esc 또는 오른쪽 위 × 버튼
 // - 장애물(음봉 캔들)은 티커 벨트와 같은 속도로 출발하고, 점수가 오를수록 티커 벨트와
 //   함께 빨라집니다. 게임이 끝나거나 닫히면 티커 속도는 원래대로 돌아갑니다.
-// - 출발 속도가 느린 만큼 점프는 달처럼 둥실 오래 떠 있고, 빨라질수록 짧아집니다
-//   (어느 속도에서든 캔들 하나는 넘을 수 있게 맞춤).
+// - 점프는 일반 플랫포머 방식: 빠르게 올라가고, 내려올 땐 중력을 더 세게(빠른 낙하).
+//   짧게 누르면 낮게, 꾹 누르면 높게 뜁니다(가변 점프). 착지 직전에 누른 점프는
+//   착지하자마자 나갑니다(입력 버퍼). 체공시간은 속도와 상관없이 최대 약 0.6초.
+// - 티커 속도(40px/s) 그대로면 0.6초 점프로는 캔들을 넘을 수 없어서, 출발 후 2.5초
+//   동안 티커와 장애물이 함께 3배까지 빨라진 뒤(첫 캔들은 그 뒤에 도착) 점수에 따라
+//   계속 함께 빨라집니다.
 // - 게임이 닫혀 있을 땐 그리기 루프가 돌지 않습니다(키 입력만 듣습니다).
 //
 // index.html 쪽 연결: window.DASH_TICKER = { baseSpeed, setSpeedMultiplier(m), setGameActive(b) }
@@ -21,12 +25,20 @@
   const CANVAS_H = 110;         // 게임 화면 높이(px)
   const GROUND_PAD = 8;         // 바닥선 아래 여백
   const CHAR_X = 44;            // 캐릭터 왼쪽 위치
-  const JUMP_H = 60;            // 점프 높이(px) — 가장 높은 캔들(36px)보다 넉넉히
-  const JUMP_REACH = 170;       // 점프 한 번에 앞으로 가는 거리 목표(px)
-  const AIR_MIN = 0.5, AIR_MAX = 2.6; // 체공 시간 범위(초)
+  // 점프 감각 (단위 px, 초). 꾹 눌렀을 때 높이 JUMP_H, 상승 RISE_T초 + 낙하는 더 빠르게.
+  const JUMP_H = 60;            // 최대 점프 높이 — 가장 높은 캔들(36px)보다 넉넉히
+  const RISE_T = 0.34;          // 최고점까지 걸리는 시간
+  const G_UP = 2 * JUMP_H / (RISE_T * RISE_T);   // 올라갈 때 중력
+  const V_JUMP = G_UP * RISE_T;                  // 점프 초속
+  const FALL_MUL = 2.2;         // 내려올 때 중력 배수(빠른 낙하) → 낙하 약 0.23초
+  const CUT_MUL = 2.6;          // 키를 일찍 떼면 올라가는 중에도 중력 배수(짧은 점프 ≈ 높이 30px)
+  const MAX_FALL = 900;         // 최대 낙하 속도
+  const BUFFER_T = 0.12;        // 착지 전 이 시간 안에 누른 점프는 착지 즉시 실행
+  const FULL_AIR = RISE_T + RISE_T / Math.sqrt(FALL_MUL); // 꾹 누른 점프 체공시간(약 0.57초)
+  const WARMUP_T = 2.5, WARMUP_MUL = 3; // 출발 후 2.5초 동안 1배 → 3배
   const MAX_MUL = 10;           // 최고 배속(티커 벨트 기준)
   const SCORE_PER_SEC = 10;
-  const MUL_PER_SCORE = 1 / 50; // 점수 50점마다 1배씩 빨라짐
+  const MUL_PER_SCORE = 1 / 60; // 워밍업 뒤 점수 60점마다 1배씩 빨라짐
 
   // 음봉 캔들(단위: 픽셀 칸). 윗꼬리 / 몸통 / 아랫꼬리
   const CANDLES = [
@@ -96,8 +108,11 @@
     canvas.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      action();
+      press();
     });
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("blur", release);
     window.addEventListener("resize", () => { if (isOpen) resize(); });
   }
 
@@ -114,33 +129,34 @@
   let isOpen = false, state = "ready"; // ready | running | over
   let rafId = null, lastT = null;
   let score = 0, hi = 0, mul = 1, runTime = 0;
-  let y = 0, vy = 0, g = 0, onGround = true; // y: 바닥에서 위로 얼마나 떠 있는지(px)
+  let y = 0, vy = 0, onGround = true; // y: 바닥에서 위로 얼마나 떠 있는지(px), vy: 위로 +
+  let jumpHeld = false, bufferT = 0;   // 점프 키를 누르고 있는지, 버퍼 남은 시간
   let obstacles = [], specks = [], nextGap = 0;
 
   try { hi = Number(localStorage.getItem(HI_KEY)) || 0; } catch (e) { hi = 0; }
 
   const groundY = () => CANVAS_H - GROUND_PAD;
   const speed = () => ticker().baseSpeed * mul;
-  const airTime = (v) => Math.min(AIR_MAX, Math.max(AIR_MIN, JUMP_REACH / v));
   const rand = (a, b) => a + Math.random() * (b - a);
 
   function reset() {
     score = 0; mul = 1; runTime = 0;
-    y = 0; vy = 0; onGround = true;
+    y = 0; vy = 0; onGround = true; bufferT = 0;
     obstacles = [];
     specks = Array.from({ length: Math.ceil(W / 40) }, () => ({ x: rand(0, W), dy: Math.floor(rand(2, 6)), w: Math.floor(rand(1, 4)) * 2 }));
-    // 첫 캔들은 너무 멀지 않게 (티커 속도로 출발하니까)
-    spawn(CHAR_X + 300);
+    // 첫 캔들은 워밍업(1배→3배)이 끝날 무렵 도착하는 거리에
+    spawn(CHAR_X + 460, CANDLES[0]); // 첫 캔들은 가장 작은 것
     nextGap = minGap() * rand(1, 1.8);
   }
 
   function minGap() {
     const v = speed();
-    return Math.max(170, v * airTime(v) * 1.35 + 50);
+    return Math.max(180, v * FULL_AIR * 1.4 + 60);
   }
 
-  function spawn(x) {
-    const tallOk = mul >= 1.5;
+  function spawn(x, fixed) {
+    if (fixed) { obstacles.push({ x, c: fixed }); return; }
+    const tallOk = mul >= 3.5;
     const pool = tallOk ? CANDLES : CANDLES.slice(0, 2);
     const count = (mul >= 3 && Math.random() < 0.28) ? 2 : (mul >= 6 && Math.random() < 0.15 ? 3 : 1);
     for (let i = 0; i < count; i++) {
@@ -150,12 +166,15 @@
   }
 
   function jump() {
-    if (!onGround) return;
-    const T = airTime(speed());
-    g = 8 * JUMP_H / (T * T);
-    vy = 4 * JUMP_H / T;
+    if (!onGround) { bufferT = BUFFER_T; return; } // 공중이면 착지 때 쓰도록 기억
+    vy = V_JUMP;
     onGround = false;
+    bufferT = 0;
   }
+
+  // 점프 키(↑·스페이스·마우스)를 누를 때 / 뗄 때
+  function press() { jumpHeld = true; action(); }
+  function release() { jumpHeld = false; }
 
   function action() {
     if (state === "ready") { state = "running"; jump(); }
@@ -179,7 +198,8 @@
     const b = bounds[currentFrame()];
     const top = groundY() - y - spriteH * P;
     return {
-      x0: CHAR_X + b.x0 * P + P, x1: CHAR_X + (b.x1 + 1) * P - P,
+      // 뒤로 휘날리는 넥타이·뒷다리 쪽(왼쪽)은 넉넉히 빼서 억울한 충돌을 줄임
+      x0: CHAR_X + b.x0 * P + 3 * P, x1: CHAR_X + (b.x1 + 1) * P - P,
       y0: top + b.y0 * P + P, y1: top + (b.y1 + 1) * P - 2,
     };
   }
@@ -207,13 +227,24 @@
   function update(dt) {
     runTime += dt;
     score += dt * SCORE_PER_SEC;
-    mul = Math.min(MAX_MUL, 1 + score * MUL_PER_SCORE);
+    const w = Math.min(1, runTime / WARMUP_T);
+    const warm = 1 + (WARMUP_MUL - 1) * (w * (2 - w)); // 부드럽게 1→3배
+    const after = Math.max(0, score - WARMUP_T * SCORE_PER_SEC) * MUL_PER_SCORE;
+    mul = Math.min(MAX_MUL, warm + after);
     ticker().setSpeedMultiplier(mul);
     const dx = speed() * dt;
 
+    if (bufferT > 0) bufferT = Math.max(0, bufferT - dt);
     if (!onGround) {
-      y += vy * dt; vy -= g * dt;
-      if (y <= 0) { y = 0; vy = 0; onGround = true; }
+      let g = G_UP;
+      if (vy <= 0) g = G_UP * FALL_MUL;          // 내려올 땐 빠르게
+      else if (!jumpHeld) g = G_UP * CUT_MUL;    // 일찍 떼면 낮은 점프
+      vy = Math.max(-MAX_FALL, vy - g * dt);
+      y += vy * dt;
+      if (y <= 0) {
+        y = 0; vy = 0; onGround = true;
+        if (bufferT > 0) jump();                 // 착지 직전에 누른 점프
+      }
     }
 
     obstacles.forEach(o => { o.x -= dx; });
@@ -337,6 +368,9 @@
   }
 
   // ---------- 키 입력 ----------
+  document.addEventListener("keyup", (e) => {
+    if (e.key === "ArrowUp" || e.code === "Space" || e.key === " ") release();
+  });
   let typed = "";
   const isEditable = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
@@ -346,8 +380,8 @@
       if (e.key === "Escape") { e.preventDefault(); closeGame(); return; }
       if (e.key === "ArrowUp" || e.code === "Space" || e.key === " ") {
         e.preventDefault();
-        if (state === "over" && e.repeat) return; // 꾹 누른 채로 바로 재시작되지 않게
-        action();
+        if (e.repeat) return; // 꾹 누르고 있는 동안 반복 입력은 무시(점프 높이는 누른 시간으로)
+        press();
         return;
       }
     }
