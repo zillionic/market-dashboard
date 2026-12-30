@@ -151,20 +151,23 @@ async function handleProbe(req, res) {
   const UA = { "User-Agent": "Mozilla/5.0", "Referer": "https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd" };
   const form = (o) => ({ method: "POST", headers: { ...UA, "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" }, body: new URLSearchParams(o).toString() });
   const tests = {
-    krxNetbuy: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT02401", locale: "ko_KR", mktId: "STK", invstTpCd: "9000", strtDd: "20261229", endDd: "20261229", share: "1", money: "1" })],
-    krxIndexMembers: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT00601", locale: "ko_KR", indIdx: "1", indIdx2: "028", trdDd: "20261229", money: "1" })],
-    naverRank: ["https://finance.naver.com/sise/sise_deal_rank_iframe.naver?sosok=01&investor_gubun=9000&type=buy", { headers: UA }],
-    naverEntry: ["https://finance.naver.com/sise/entryJongmok.naver?code=KPI200&page=1", { headers: UA }],
-    naverTrans: ["https://finance.naver.com/sise/investorDealTrendDay.naver?bizdate=20261229&sosok=01", { headers: UA }],
+    k150: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT00601", locale: "ko_KR", indIdx: "2", indIdx2: "203", trdDd: "20261229", money: "1" })],
+    k150b: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT00601", locale: "ko_KR", indIdx: "2", indIdx2: "003", trdDd: "20261229", money: "1" })],
+    inst: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT02401", locale: "ko_KR", mktId: "KSQ", invstTpCd: "7050", strtDd: "20261229", endDd: "20261229", share: "1", money: "1" })],
+    today: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT02401", locale: "ko_KR", mktId: "STK", invstTpCd: "9000", strtDd: "20261230", endDd: "20261230", share: "1", money: "1" })],
+    total: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT02201", locale: "ko_KR", mktId: "STK", inqTpCd: "1", trdVolVal: "2", askBid: "3", strtDd: "20261229", endDd: "20261229", money: "1" })],
+    sect: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT03901", locale: "ko_KR", mktId: "STK", trdDd: "20261229", money: "1" })],
+    sectK: ["https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", form({ bld: "dbms/MDC/STAT/standard/MDCSTAT03901", locale: "ko_KR", mktId: "KSQ", segTpCd: "ALL", trdDd: "20261229", money: "1" })],
   };
   const out = {};
   await Promise.all(Object.entries(tests).map(async ([k, [url, opt]]) => {
     try {
       const r = await fetchWithTimeout(url, opt, 9000);
       const buf = Buffer.from(await r.arrayBuffer());
-      let text = buf.toString("utf8");
-      try { text = new TextDecoder("euc-kr").decode(buf); } catch (e) {}
-      out[k] = { status: r.status, len: buf.length, head: text.replace(/\s+/g, " ").slice(0, 1500) };
+      const text = buf.toString("utf8");
+      let j = null; try { j = JSON.parse(text); } catch (e) {}
+      const rows = j && (j.output || j.OutBlock_1 || j.block1);
+      out[k] = { status: r.status, len: buf.length, keys: j ? Object.keys(j) : null, n: rows ? rows.length : null, first: rows ? rows.slice(0, 3) : text.slice(0, 600), last: rows ? rows.slice(-2) : null };
     } catch (e) { out[k] = { error: String(e) }; }
   }));
   res.status(200).json(out);
