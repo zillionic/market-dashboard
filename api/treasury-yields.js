@@ -28,7 +28,7 @@ async function fetchYield(seriesId) {
   const actual = obs[0] ? Number(obs[0].value) : null;
   const previous = obs[1] ? Number(obs[1].value) : null;
   if (actual === null) throw new Error(`FRED 값 없음: ${seriesId}`);
-  return { actual, previous, change: previous !== null ? Number((actual - previous).toFixed(2)) : null };
+  return { actual, previous, change: previous !== null ? Number((actual - previous).toFixed(2)) : null, date: obs[0].date, previousDate: obs[1] ? obs[1].date : null };
 }
 
 module.exports = async function handler(req, res) {
