@@ -539,7 +539,15 @@
   .rot-chip .v{ font-family:'JetBrains Mono', monospace; margin-left:5px; font-size:11.5px; }
   .rot-chip .chg{ margin-left:5px; font-size:10.5px; color: var(--gold); font-weight:700; }
   .rot-empty{ font-size:12px; color: var(--ink-faint); }
-  .rot-table-wrap{ max-height: 380px; overflow:auto; border:1px solid var(--line-soft); border-radius:8px; }
+  /* 업종 표도 캘린더 매크로·공시 탭 목록과 같은 방식: 스크롤바는 숨기고 마우스 휠 + 드래그(initListDrag)로 움직입니다.
+     좁은 화면에서 표가 옆으로 넘치면 드래그로 좌우도 움직입니다. */
+  .rot-table-wrap{ max-height: 380px; overflow:auto; border:1px solid var(--line-soft); border-radius:8px;
+    cursor: grab; user-select: none; touch-action: none;
+    scrollbar-width: none;    /* Firefox */
+    -ms-overflow-style: none; /* 구형 Edge/IE */
+  }
+  .rot-table-wrap::-webkit-scrollbar{ display:none; } /* Chrome/Safari/Edge(Chromium) */
+  .rot-table-wrap.dragging{ cursor: grabbing; }
   .rot-table{ width:100%; border-collapse:collapse; font-size:12.5px; }
   .rot-table th{ position:sticky; top:0; background: var(--panel-2); color: var(--ink-faint); font-weight:600;
     font-size:11px; text-align:right; padding:8px 10px; border-bottom:1px solid var(--line); }
@@ -1826,6 +1834,8 @@
     let dragging = false;
     let dragStartY = 0;
     let dragStartScrollTop = 0;
+    let dragStartX = 0;
+    let dragStartScrollLeft = 0;
 
     el.addEventListener("pointerdown", (e) => {
       // 뉴스 탭의 <a> 링크 위에서 시작한 클릭까지 setPointerCapture로 가로채면
@@ -1835,6 +1845,8 @@
       dragging = true;
       dragStartY = e.clientY;
       dragStartScrollTop = el.scrollTop;
+      dragStartX = e.clientX;
+      dragStartScrollLeft = el.scrollLeft;
       el.classList.add("dragging");
       el.setPointerCapture(e.pointerId);
     });
@@ -1842,6 +1854,8 @@
       if (!dragging) return;
       const deltaY = e.clientY - dragStartY;
       el.scrollTop = dragStartScrollTop - deltaY;
+      // 옆으로 넘치지 않는 목록(캘린더 탭)에선 scrollLeft가 0으로 고정돼 아무 변화 없습니다.
+      el.scrollLeft = dragStartScrollLeft - (e.clientX - dragStartX);
     });
     const endDrag = (e) => {
       if (!dragging) return;
@@ -2446,7 +2460,7 @@
       </tr>`).join("");
     const table = compact ? "" : `
       <div class="sub">업종별 코스피 대비 초과수익(%p) · 점수 높은 순</div>
-      <div class="rot-table-wrap"><table class="rot-table">
+      <div class="rot-table-wrap" id="krRotationTableWrap"><table class="rot-table">
         <thead><tr><th>업종</th><th>1일</th><th>1주</th><th>1달</th><th>점수</th><th>구분</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>`;
@@ -2476,6 +2490,7 @@
       basisEl.textContent = `코스피 업종 ${rot.sectors.length}개 · 코스피 대비 초과수익 (${shortMd(basDdToIso(rot.basDd))} 장 기준)`;
       if (sampleEl) sampleEl.hidden = !rot.sample;
       bodyEl.innerHTML = rotationHtml(rot);
+      initListDrag("krRotationTableWrap");
     } catch (err) {
       basisEl.textContent = "업종 로테이션을 불러오지 못했어요.";
       bodyEl.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
