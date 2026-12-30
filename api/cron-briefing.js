@@ -975,6 +975,9 @@ const DART_LISTED_CORP_CLS = new Set(["Y", "K"]);
 function filterNotableDisclosures(rows) {
   const seen = new Set();
   const result = [];
+  // 같은 회사·같은 유형이 하루에 여러 건이면 첫 건만 남기므로, 어떤 건이 남을지가 받은
+  // 순서에 따라 달라지지 않게 접수번호 역순(DART 목록 기본 순서와 같은 최신순)으로 정렬해 둡니다.
+  rows = [...rows].sort((a, b) => String(b.rcept_no).localeCompare(String(a.rcept_no)));
   for (const r of rows) {
     if (!DART_LISTED_CORP_CLS.has(r.corp_cls)) continue;
     const title = (r.report_nm || "").trim();
