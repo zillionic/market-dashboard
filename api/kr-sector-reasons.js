@@ -27,31 +27,10 @@
 // 응답: { "전기전자": "이유...", "보험": "이유...", ... }
 // -----------------------------------------------------------------------------
 
-const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
 const { callClaude, stripJsonFence, MODEL_MAIN } = require("../lib/claude");
 const { fetchPostOnDate } = require("../lib/telegramFreshPost");
+const { redisGet, redisSet } = require("../lib/upstash");
 
-const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
-const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
-
-async function redisGet(key) {
-  const res = await fetchWithTimeout(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-  }, 8000);
-  if (!res.ok) throw new Error(`Upstash 조회 실패: ${res.status}`);
-  const json = await res.json();
-  if (!json.result) return null;
-  return JSON.parse(json.result);
-}
-
-async function redisSet(key, valueObj) {
-  const res = await fetchWithTimeout(`${UPSTASH_URL}/set/${encodeURIComponent(key)}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    body: JSON.stringify(valueObj),
-  }, 8000);
-  if (!res.ok) throw new Error(`Upstash 저장 실패: ${res.status}`);
-}
 
 function todayKSTCompact() {
   const kst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
@@ -116,6 +95,14 @@ module.exports = async function handler(req, res) {
     res.status(400).json({ error: "sectors 파라미터가 비어있습니다." });
     return;
   }
+  // 이름·등락률은 프롬프트에 그대로 들어가므로 형식을 확인합니다. 예전엔 pct에 아무 글자나
+  // 넣어 Claude에게 엉뚱한 지시를 붙이고, 그 결과가 실제 업종 이유 캐시에 남을 수 있었습니다.
+  const SECTOR_NAME_RE = /^[\p{L}\p{N}·.&()\- ]{1,20}$/u;
+  if (requested.some((s) => !s || typeof s.name !== "string" || !SECTOR_NAME_RE.test(s.name)
+      || typeof s.pct !== "number" || !Number.isFinite(s.pct) || Math.abs(s.pct) > 50)) {
+    res.status(400).json({ error: "sectors 항목은 {name: 업종명, pct: 숫자} 형식이어야 합니다." });
+    return;
+  }
   if (requested.length > MAX_SECTORS_PER_REQUEST) {
     res.status(400).json({ error: `sectors는 한 번에 최대 ${MAX_SECTORS_PER_REQUEST}개까지만 요청할 수 있습니다.` });
     return;
@@ -145,7 +132,10 @@ module.exports = async function handler(req, res) {
     if (missing.length > 0 && Object.keys(cache).length < MAX_CACHED_SECTORS_PER_DAY) {
       const krRaw = await fetchKrRawForDate(basDd);
       const newReasons = await generateReasonsFor(missing, krRaw);
-      newReasons.forEach((r) => { cache[r.name] = r.reason; });
+      // 화면에 HTML로 넣지 않더라도, 캐시에는 꺾쇠 없는 평문만 남깁니다.
+      newReasons.forEach((r) => {
+        if (r && typeof r.name === "string" && typeof r.reason === "string") cache[r.name] = r.reason.replace(/[<>]/g, "");
+      });
       await redisSet(cacheKey, cache);
     }
 
