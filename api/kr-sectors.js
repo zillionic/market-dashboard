@@ -173,6 +173,9 @@ async function handleFlows(req, res) {
 }
 
 module.exports = async function handler(req, res) {
+  // [임시 측정용] 함수 실행 시간 — region-probe 브랜치 전용, main에 넣지 않음
+  { const t0 = Date.now(); const oj = res.json.bind(res); res.json = (b) => { res.setHeader("x-fn-ms", String(Date.now() - t0)); return oj(b); }; }
+
   if (req.query.view === "rotation") return handleRotation(req, res);
   if (req.query.view === "flows") return handleFlows(req, res);
 
