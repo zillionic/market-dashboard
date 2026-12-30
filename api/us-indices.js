@@ -7,8 +7,7 @@
 // 이 지수 심볼들(^GSPC 등)에는 그 필드가 거의 항상 null로 와서 실제로 장이
 // 열려있어도 "마감"으로 잘못 표시되는 버그가 있었습니다. 그래서 이번 버전은
 // Yahoo 값을 믿지 않고, 뉴욕 시간을 직접 계산해서 정규장 여부를 판단합니다.
-// (미국 공휴일은 반영하지 않음 — 그날은 실제로 장이 닫혀있어도 "장중"으로 잘못
-//  표시될 수 있습니다. 필요하면 US_HOLIDAYS 배열에 날짜를 추가하세요.)
+// (미국 공휴일은 lib/marketHolidays.js의 US 목록으로 판정합니다.)
 //
 // 호출: GET https://<your-project>.vercel.app/api/us-indices
 //
@@ -23,8 +22,8 @@ const SYMBOLS = {
   dow: "^DJI",
 };
 
-// TODO: 미국 공휴일까지 반영하려면 'YYYY-MM-DD'(뉴욕 날짜 기준) 형식으로 추가하세요.
-const US_HOLIDAYS = [];
+// 휴장일은 lib/marketHolidays.js 한 곳에서 관리합니다.
+const { US_HOLIDAYS } = require("../lib/marketHolidays");
 
 function getMarketState() {
   const nyParts = new Intl.DateTimeFormat("en-US", {

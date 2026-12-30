@@ -20,8 +20,8 @@ const SYMBOLS = {
   usdkrw: "KRW=X", // 원/달러 환율 (Yahoo Finance FX 심볼)
 };
 
-// TODO: 한국 공휴일까지 반영하려면 'YYYY-MM-DD'(한국 날짜 기준) 형식으로 추가하세요.
-const KR_HOLIDAYS = [];
+// 휴장일은 lib/marketHolidays.js 한 곳에서 관리합니다.
+const { KR_HOLIDAYS } = require("../lib/marketHolidays");
 
 function getMarketState() {
   const kstParts = new Intl.DateTimeFormat("en-US", {

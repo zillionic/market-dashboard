@@ -906,6 +906,7 @@
 </div>
 </div>
 
+<script src="/lib/marketHolidays.js"></script>
 <script>
   /* ============================================================
      0. 설정
@@ -919,33 +920,13 @@
      - 주말·공휴일: DATA는 직전 거래일 값을 그대로 유지합니다.
        화면 상단에는 오늘 날짜가 자동으로 표시되고, 휴장일이면
        "휴장" 배지 + "최근 거래일 데이터 표시 중" 안내가 함께 뜹니다.
-     - 공휴일은 한국 증시 기준으로 KR_HOLIDAYS 배열에 날짜만 추가하면
+     - 공휴일은 lib/marketHolidays.js의 KR 목록에 날짜만 추가하면
        자동 반영됩니다(주말은 별도 추가 없이 자동 판별).
      ============================================================ */
-  const KR_HOLIDAYS = [
-    "2026-01-01", // 신정
-    "2026-02-16", // 설 연휴
-    "2026-02-17", // 설날
-    "2026-02-18", // 설 연휴
-    "2026-03-02", // 삼일절(3/1, 일) 대체공휴일
-    "2026-05-05", // 어린이날
-    "2026-05-25", // 석가탄신일(5/24, 일) 대체공휴일
-    "2026-06-03", // 제9회 전국동시지방선거일(임시공휴일)
-    "2026-07-17", // 제헌절 (2026년 법정공휴일로 재지정)
-    "2026-08-17", // 광복절(8/15, 토) 대체공휴일
-    "2026-09-24", // 추석 연휴
-    "2026-09-25", // 추석
-    "2026-10-05", // 개천절(10/3, 토) 대체공휴일
-    "2026-10-09", // 한글날
-    "2026-12-25", // 성탄절
-    "2026-12-31", // 연말 휴장
-  ];
-
+  // 휴장일 목록은 lib/marketHolidays.js 한 곳에서 관리합니다(서버 API와 같은 파일).
+  // 날짜·요일은 기기 시간대가 아니라 한국 시간으로 판정합니다.
   function isMarketHoliday(date){
-    const day = date.getDay(); // 0=일, 6=토
-    if(day === 0 || day === 6) return true;
-    const iso = date.toISOString().slice(0,10);
-    return KR_HOLIDAYS.includes(iso);
+    return window.MARKET_HOLIDAYS ? window.MARKET_HOLIDAYS.isKrHoliday(date) : [0, 6].includes((date || new Date()).getDay());
   }
 
   function formatKoreanDate(date){
@@ -1317,7 +1298,7 @@
 
     let krLabel;
     // Yahoo가 marketState를 REGULAR로 잘못 보고할 때가 있어(대체휴일 등 KRX 자체 휴장일을
-    // 못 알아채는 경우), KR_HOLIDAYS 기준으로 한 번 더 걸러줍니다.
+    // 못 알아채는 경우), 휴장일 목록(lib/marketHolidays.js) 기준으로 한 번 더 걸러줍니다.
     if (krMarketState === "REGULAR" && !isMarketHoliday(new Date())) {
       krLabel = "장중";
       if (krBadge) { krBadge.textContent = "장중"; krBadge.className = "badge live"; }
