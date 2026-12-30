@@ -8,7 +8,7 @@
 // - 장애물(음봉 캔들)은 티커 벨트와 같은 속도로 출발하고, 점수가 오를수록 티커 벨트와
 //   함께 빨라집니다. 게임이 끝나거나 닫히면 티커 속도는 원래대로 돌아갑니다.
 // - 속도 상한은 없음: 화면 폭에서 캔들을 보고 반응할 시간(0.6초)이 남는 한계까지 계속 빨라지고
-//   간격·붙은 캔들·높은 캔들 비율도 함께 어려워집니다. 티커는 15배에서 멈춥니다.
+//   간격·붙은 캔들·높은 캔들 비율도 함께 어려워집니다. 티커도 끝까지 같은 속도로 따라갑니다.
 // - 점프는 일반 플랫포머 방식: 빠르게 올라가고, 내려올 땐 중력을 더 세게(빠른 낙하).
 //   짧게 누르면 낮게, 꾹 누르면 높게 뜁니다(가변 점프). 착지 직전에 누른 점프는
 //   착지하자마자 나갑니다(입력 버퍼). 체공시간은 속도와 상관없이 최대 약 0.6초.
@@ -44,7 +44,6 @@
   // 더 멀리 가므로 점프 자체에는 한계가 없고, 막히는 건 캔들을 보고 반응할 시간뿐이라
   // 캔들이 화면 오른쪽 끝에서 주인공까지 오는 시간이 SEE_T초 밑으로는 내려가지 않게 함.
   const SEE_T = 0.6;            // 반응 0.25초 + 최고점까지 0.35초
-  const TICKER_MAX_MUL = 15;    // 티커는 이 배수에서 멈춤(그 이상은 글자가 깜빡이기만 해서)
   const RAMP_SCORE = 1700;      // 한계에 다가가는 완만함(클수록 천천히). PC 기준 1분 약 13배, 2분 약 19배, 5분 약 29배
   const SCORE_PER_SEC = 10;
 
@@ -268,7 +267,7 @@
     const after = Math.max(0, score - WARMUP_T * SCORE_PER_SEC);
     const cap = maxMul();
     mul = w < 1 ? warm : cap - (cap - WARMUP_MUL) * Math.exp(-after / RAMP_SCORE);
-    ticker().setSpeedMultiplier(Math.min(mul, TICKER_MAX_MUL));
+    ticker().setSpeedMultiplier(mul); // 티커(바닥)와 캔들은 끝까지 같은 속도
     // 아주 빠를 때 캔들이 한 프레임에 주인공을 뚫고 지나가지 않게 잘게 나눠 계산
     const steps = Math.max(1, Math.ceil(speed() * dt / 6));
     for (let i = 0; i < steps && state === "running"; i++) step(dt / steps);
