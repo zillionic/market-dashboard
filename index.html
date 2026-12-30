@@ -318,6 +318,27 @@
   .earn-row .eps .val.pending{ color: var(--ink-faint); font-weight:600; font-family:'Pretendard'; }
   .earn-empty{ color: var(--ink-faint); font-size: 12.5px; }
 
+  /* 국내/해외 전환 — 실적 탭 안에서만 씁니다. 전환 줄(28px)만큼 리스트를 줄여서
+     탭을 열었을 때 패널 전체 높이는 다른 탭과 같게 둡니다. */
+  .earn-switch{ display:flex; gap:6px; margin-bottom:8px; }
+  .earn-sw{
+    font: inherit; font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:6px; cursor:pointer;
+    border:1px solid var(--line-soft); background: transparent; color: var(--ink-faint);
+  }
+  .earn-sw .sub{ font-weight:500; margin-left:4px; }
+  .earn-sw.active{ border-color: var(--gold); color: var(--gold); background: rgba(var(--gold-rgb),0.1); }
+  .earn-pane[hidden]{ display:none; }
+  .earn-pane .earn-list{ max-height: 150px; }
+  @media (max-width: 480px){
+    .earn-sw .sub{ display:none; }
+  }
+  /* 국내 행은 해외 행(.earn-row)과 같은 칸·스타일을 그대로 쓰고, 색만 국내 상승/하락 색으로 바꿉니다. */
+  .earn-kr .eps a{ color: inherit; text-decoration:none; }
+  .earn-kr .eps a:hover .val{ text-decoration: underline; }
+  .earn-kr .eps .val.up{ color: var(--kr-up); }
+  .earn-kr .eps .val.down{ color: var(--kr-down); }
+  .earn-note{ font-size:10.5px; color: var(--ink-faint); margin-top:6px; }
+
   @media (min-width:520px){
     .earn-row .sector, .earn-col-heads .h-sector{ display:block; }
   }
@@ -707,14 +728,31 @@
     </div>
 
     <div class="cal-panel" data-cal-panel="earnings" role="tabpanel">
-      <div class="earn-col-heads">
-        <span class="h-date">날짜</span>
-        <span class="h-co">종목</span>
-        <span class="h-sector">업종</span>
-        <span class="h-mcap">시총</span>
-        <span class="h-eps">EPS</span>
+      <div class="earn-switch" role="tablist">
+        <button type="button" class="earn-sw active" data-earn="kr" role="tab" aria-selected="true" onclick="selectEarnMarket('kr')">국내<span class="sub">코스피200·코스닥150</span></button>
+        <button type="button" class="earn-sw" data-earn="us" role="tab" aria-selected="false" onclick="selectEarnMarket('us')">해외<span class="sub">S&amp;P 500</span></button>
       </div>
-      <div class="earn-list" id="earningsCalList"></div>
+      <div class="earn-pane" data-earn-pane="kr">
+        <div class="earn-col-heads">
+          <span class="h-date">날짜</span>
+          <span class="h-co">종목</span>
+          <span class="h-sector">업종</span>
+          <span class="h-mcap">시총</span>
+          <span class="h-eps">영업이익</span>
+        </div>
+        <div class="earn-list" id="earningsKrList"><div class="earn-empty">국내 실적 일정을 불러오는 중입니다…</div></div>
+        <div class="earn-note" id="earningsKrNote"></div>
+      </div>
+      <div class="earn-pane" data-earn-pane="us" hidden>
+        <div class="earn-col-heads">
+          <span class="h-date">날짜</span>
+          <span class="h-co">종목</span>
+          <span class="h-sector">업종</span>
+          <span class="h-mcap">시총</span>
+          <span class="h-eps">EPS</span>
+        </div>
+        <div class="earn-list" id="earningsCalList"></div>
+      </div>
     </div>
   </section>
 
@@ -2000,6 +2038,108 @@
     }).join("");
   }
 
+  // ---- [국내 실적 캘린더] 코스피200·코스닥150 — DART IR 개최 공시(발표일)와 잠정실적 공시(결과) ----
+  // 서버(api/calendar.js?type=earnings_kr)가 30분마다 DART·KRX에서 갱신합니다. 처음 갱신이
+  // 몇 초 걸릴 수 있어서 화면 전체를 기다리게 하지 않고 따로 불러 그립니다(loadKrEarnings).
+  const EARNINGS_KR_API = "/api/calendar?type=earnings_kr";
+  let earnMarket = "kr";
+  function selectEarnMarket(m){
+    earnMarket = m === "us" ? "us" : "kr";
+    document.querySelectorAll(".earn-sw").forEach(b => {
+      const on = b.dataset.earn === earnMarket;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".earn-pane").forEach(p => { p.hidden = p.dataset.earnPane !== earnMarket; });
+  }
+  // 금액(원) → "1.5조원" / "1,753억원"
+  function formatKrw(won){
+    if(!Number.isFinite(won)) return "-";
+    const a = Math.abs(won), sign = won < 0 ? "-" : "";
+    if(a >= 1e12) return `${sign}${(a/1e12).toLocaleString("ko-KR", { maximumFractionDigits: a >= 1e14 ? 0 : 1 })}조원`;
+    if(a >= 1e8) return `${sign}${Math.round(a/1e8).toLocaleString("ko-KR")}억원`;
+    return `${sign}${(a/1e8).toFixed(1)}억원`;
+  }
+  // 시총 칸은 해외(64px)와 같은 폭이라 조원 하나로: 10조원 이상은 정수, 그 아래는 소수 한 자리
+  function formatMcapKrw(won){
+    if(!Number.isFinite(won)) return "";
+    if(won >= 1e13) return `${Math.round(won/1e12).toLocaleString("ko-KR")}조원`;
+    return `${(won/1e12).toFixed(1)}조원`;
+  }
+  function krChange(v){
+    if(!v) return { text: "", cls: "" };
+    if(v.turn) return { text: { "흑자전환": "흑전", "적자전환": "적전", "적자지속": "적지" }[v.turn] || v.turn, cls: v.turn === "흑자전환" ? "up" : "down" };
+    if(Number.isFinite(v.yoy)) return { text: `${v.yoy >= 0 ? "+" : ""}${v.yoy.toFixed(1)}%`, cls: v.yoy >= 0 ? "up" : "down" };
+    return { text: "", cls: "" };
+  }
+  function todayKstIso(){ return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" }); }
+  function renderKrEarnings(data, errMsg){
+    const el = document.getElementById("earningsKrList");
+    const note = document.getElementById("earningsKrNote");
+    if(!el) return;
+    if(errMsg){ el.innerHTML = `<div class="earn-empty">${escapeHtml(errMsg)}</div>`; if(note) note.textContent = ""; return; }
+    const events = (data && Array.isArray(data.events)) ? data.events : [];
+    const today = (data && data.asOf) || todayKstIso();
+    if(events.length === 0){
+      el.innerHTML = `<div class="earn-empty">이번 주 예정된 코스피200·코스닥150 실적 발표가 없습니다.</div>`;
+    } else {
+      // 해외 행과 같은 칸: 날짜 | 종목 | 업종 | 시총 | 영업이익(전년 같은 분기 대비).
+      // 매출·순이익·IR 시각·지수는 행에 마우스를 올리면 보입니다(title).
+      el.innerHTML = events.map(e => {
+        const code = String(e.code || "");
+        const r = e.result;
+        const irWhen = e.irDate ? `${e.irDate}${e.irTime ? " " + e.irTime : ""}` : (e.irRceptNo ? `${e.date}${e.time ? " " + e.time : ""}` : "");
+        const tip = [
+          `${e.name} (${e.index || ""})${e.period ? " · " + e.period : ""}`,
+          irWhen ? `IR ${irWhen}` : "IR 공시 없음",
+        ];
+        let epsHtml;
+        if(r && r.op){
+          const op = krChange(r.op);
+          const rev = krChange(r.revenue);
+          tip.push(`잠정실적(${r.basis}${r.corrected ? ", 정정" : ""}) ${r.date} 공시`);
+          if(r.revenue) tip.push(`${r.revLabel || "매출"} ${formatKrw(r.revenue.cur)} (YoY ${rev.text || "-"})`);
+          tip.push(`영업이익 ${formatKrw(r.op.cur)} (YoY ${op.text || "-"})`);
+          if(r.net) tip.push(`순이익 ${formatKrw(r.net.cur)} (YoY ${krChange(r.net).text || "-"})`);
+          const val = `<span class="val ${op.cls}">${formatKrw(r.op.cur)}${op.text ? ` (${op.text})` : ""}</span>`;
+          epsHtml = `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(r.rceptNo)}" target="_blank" rel="noopener">${val}</a>`;
+        } else {
+          const status = e.date > today ? "발표 예정" : (e.date === today ? "오늘 발표" : "잠정실적 공시 전");
+          const when = e.time ? `IR ${escapeHtml(e.time)}` : "IR 시각 미정";
+          const inner = `<span class="label">${status}</span><span class="val pending">${when}</span>`;
+          epsHtml = e.irRceptNo ? `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.irRceptNo)}" target="_blank" rel="noopener">${inner}</a>` : inner;
+        }
+        return `
+          <div class="earn-row earn-kr" title="${escapeHtml(tip.join("\n"))}">
+            <span class="date mono">${formatShortKoreanDate(e.date)}</span>
+            <span class="co"><span class="name"><a href="https://finance.naver.com/item/main.naver?code=${encodeURIComponent(code)}" target="_blank" rel="noopener">${escapeHtml(e.name)}</a></span><span class="ticker">${escapeHtml(code)}</span></span>
+            <span class="sector">${escapeHtml(e.sector || e.index || "")}</span>
+            <span class="mcap">${formatMcapKrw(e.mcap)}</span>
+            <span class="eps">${epsHtml}</span>
+          </div>
+        `;
+      }).join("");
+    }
+    if(note && data){
+      const upd = data.updatedAt ? new Date(data.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+      note.textContent = `DART IR 개최·잠정실적 공시 기준 · 행에 마우스를 올리면 매출·순이익·IR 시각${upd ? ` · ${upd} 갱신` : ""}${data.pendingDocs ? ` · 공시 ${data.pendingDocs}건 확인 중` : ""}`;
+    }
+  }
+  async function loadKrEarnings(){
+    if(ARCHIVE_ENTRY){ renderKrEarnings(null, "지난 기록에는 국내 실적 일정이 없습니다. 해외 탭을 봐주세요."); return; }
+    try {
+      // ?earnKrToday=YYYY-MM-DD: 지난 날짜 기준 점검용(서버는 미리보기에서만 받아줍니다)
+      const testDay = new URLSearchParams(location.search).get("earnKrToday");
+      const res = await fetch(EARNINGS_KR_API + (/^\d{4}-\d{2}-\d{2}$/.test(testDay || "") ? `&today=${testDay}` : ""));
+      const j = await res.json().catch(() => null);
+      if(!res.ok || !j) throw new Error((j && j.error) || `응답 ${res.status}`);
+      renderKrEarnings(j);
+    } catch(err) {
+      console.warn("국내 실적 캘린더 불러오기 실패:", err);
+      renderKrEarnings(null, "국내 실적 일정을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    }
+  }
+
   function renderDisclosuresCalendar(events){
     const el = document.getElementById("disclosuresCalList");
     if(!el) return;
@@ -2437,6 +2577,7 @@
 
   function startAutoRefresh(){
     if(!USE_LIVE_API || ARCHIVE_ENTRY) return;
+    setInterval(() => { if(!document.hidden) loadKrEarnings(); }, 10 * 60 * 1000); // 국내 실적: 10분마다(서버는 30분 단위 갱신)
     setInterval(() => {
       if(document.visibilityState === "visible") refreshLiveData();
     }, LIVE_REFRESH_INTERVAL_MS);
@@ -2861,6 +3002,7 @@
     }
     loadRotationPanel(); // 기다리지 않음 — 서버가 하루 단위로 캐시합니다.
     loadFlowsPanel(); // 기다리지 않음 — 서버가 캐시합니다. 시황 코멘트에 수급 한 줄도 여기서 붙습니다.
+    loadKrEarnings(); // 기다리지 않음 — 서버가 30분 단위로 갱신합니다.
     populateArchiveSelect(); // 기다리지 않음 — 목록이 늦게 와도 화면은 먼저 그립니다.
     if(USE_LIVE_API && !ARCHIVE_ENTRY){ await fetchLiveData(); }
     restoreSelectedTrend();
@@ -2868,6 +3010,7 @@
     initTickerDrag();
     initListDrag("macroCalList");
     initListDrag("earningsCalList");
+    initListDrag("earningsKrList");
     initListDrag("disclosuresCalList");
     initListDrag("newsCalList");
     initSectorHeatmapClicks();

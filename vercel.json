@@ -3,6 +3,7 @@
     { "path": "/api/cron-briefing", "schedule": "10 22 * * *" }
   ],
   "functions": {
-    "api/cron-briefing.js": { "maxDuration": 60 }
+    "api/cron-briefing.js": { "maxDuration": 60 },
+    "api/calendar.js": { "maxDuration": 60 }
   }
 }

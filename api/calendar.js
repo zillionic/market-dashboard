@@ -14,6 +14,10 @@
 //
 // 호출: GET https://<your-project>.vercel.app/api/calendar?type=macro|earnings|disclosures|news
 // 응답: { "events": [...] } (형식은 type마다 다름 — 각 cron-briefing.js 저장 로직 참고)
+//
+// 예외: type=earnings_kr(국내 실적, 코스피200·코스닥150)는 크론이 아니라 이 요청이 직접
+// DART·KRX에서 갱신합니다(30분마다 한 번, 결과는 Upstash에 저장 — lib/krEarnings.js 참고).
+// 실적 발표 당일 낮에 나온 잠정실적도 바로 보이게 하려는 것입니다.
 // -----------------------------------------------------------------------------
 
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
@@ -26,10 +30,28 @@ const REDIS_KEYS = {
   news: "news:calendar",
 };
 
+const { getKrEarnings } = require("../lib/krEarnings");
+
+async function krEarningsHandler(req, res) {
+  // today(지난 날짜 기준 점검)·force(즉시 갱신)는 DART 호출을 많이 쓰므로 미리보기(CRON_SECRET
+  // 없음)나 크론 인증이 있을 때만 받습니다.
+  const trusted = !process.env.CRON_SECRET || req.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
+  const today = trusted && /^\d{4}-\d{2}-\d{2}$/.test(req.query.today || "") ? req.query.today : null;
+  const force = trusted && req.query.force === "1";
+  try {
+    const data = await getKrEarnings({ today, force, budgetMs: today ? 45000 : 25000 });
+    res.setHeader("Cache-Control", today || force ? "no-store" : "s-maxage=300, stale-while-revalidate=600");
+    res.status(200).json(data);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+}
+
 module.exports = async function handler(req, res) {
+  if (req.query.type === "earnings_kr") return krEarningsHandler(req, res);
   const key = REDIS_KEYS[req.query.type];
   if (!key) {
-    res.status(400).json({ error: `type 파라미터는 ${Object.keys(REDIS_KEYS).join("/")} 중 하나여야 합니다.` });
+    res.status(400).json({ error: `type 파라미터는 ${[...Object.keys(REDIS_KEYS), "earnings_kr"].join("/")} 중 하나여야 합니다.` });
     return;
   }
 
