@@ -129,6 +129,18 @@
   .live-warn[title]{ border-bottom-color: rgba(var(--gold-rgb),0.4); }
   .live-warn.offline-text{ color: var(--us-down); }
   .live-warn.offline-text[title]{ border-bottom-color: rgba(var(--down-rgb),0.4); }
+  /* 헤더 오른쪽을 6줄 → 2줄로: 1줄 날짜 선택+테마, 2줄 날짜·장 상태·기준일·갱신 시각·LIVE를 한 줄에.
+     날짜 선택은 지난 시황(오늘 시황 탭)에만 쓰이니 다른 탭에선 숨깁니다. */
+  .masthead .meta{ display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+  .meta-top{ display:flex; align-items:center; gap:8px; }
+  .meta-top .theme-toggle, .meta-top .archive-picker{ margin:0; }
+  .meta-line{ display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; column-gap:6px; row-gap:2px; }
+  .meta-line .date{ font-size:12px; }
+  .meta-line .market-status{ margin:0; }
+  .meta-line #marketStatus:not(:empty)::before, .meta-line #updatedAt::before{ content:"·"; margin-right:6px; color: var(--ink-faint); font-weight:400; }
+  .masthead .live-warn{ margin-top:0; }
+  .live-warn:empty, .archive-note:empty{ display:none; }
+  body.view-flows .archive-picker, body.view-weekly .archive-picker, body.view-quick .archive-picker{ display:none; }
   .badge{
     display:inline-block; font-size:10.5px; padding:2px 8px; border-radius:999px;
     margin-top:5px; font-family:'JetBrains Mono', monospace; letter-spacing:0.03em;
@@ -817,7 +829,6 @@
   .h3-date{ font-size:12px; font-weight:500; color: var(--ink-faint); margin-left:2px; }
 
   /* ---------- 좁은 화면(폰) 정리 — 2026-12-30 ---------- */
-  #updatedAt{ margin-top:4px; }
   .panel-head-right{ display:flex; align-items:center; gap:6px; }
   .panel-toggle{ display:none; }
   .cal-tab{ white-space:nowrap; }
@@ -844,7 +855,10 @@
     .archive-picker{ width:100%; justify-content:flex-start; margin:0; }
     .archive-picker select{ flex:1; min-width:0; }
     .masthead .date, .market-status{ font-size:11.5px; margin:0; }
-    #updatedAt{ flex-basis:100%; margin:0; font-size:11px; }
+    #updatedAt{ margin:0; font-size:11px; }
+    .masthead .meta{ flex-direction:column; align-items:stretch; }
+    .meta-top .archive-picker{ flex:1; }
+    .meta-line{ justify-content:flex-start; }
     .masthead .badge, .live-warn{ margin-top:0; }
     .archive-note:empty{ display:none; }
     .index-card .period, .badge, .live-warn{ font-size:11px; }
@@ -886,21 +900,25 @@
       <h1>시황 대시보드</h1>
     </div>
     <div class="meta">
-      <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" aria-label="테마 전환">
-        <span id="themeToggleIcon">🌙</span>
-      </button>
-      <div class="archive-picker">
-        <label for="archiveSelect">날짜</label>
-        <select id="archiveSelect" onchange="onArchiveSelect(this.value)" aria-label="지난 시황 날짜 선택">
-          <option value="">오늘 (실시간)</option>
-        </select>
+      <div class="meta-top">
+        <div class="archive-picker">
+          <label for="archiveSelect">날짜</label>
+          <select id="archiveSelect" onchange="onArchiveSelect(this.value)" aria-label="지난 시황 날짜 선택">
+            <option value="">오늘 (실시간)</option>
+          </select>
+        </div>
+        <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" aria-label="테마 전환">
+          <span id="themeToggleIcon">🌙</span>
+        </button>
       </div>
       <div class="archive-note" id="archiveNote"></div>
-      <div class="date" id="todayDate">-</div>
-      <div class="market-status" id="marketStatus"></div>
-      <div class="date" id="updatedAt">-</div>
+      <div class="meta-line">
+        <span class="date" id="todayDate">-</span>
+        <span class="market-status" id="marketStatus"></span>
+        <span class="date" id="updatedAt">-</span>
+        <span class="badge" id="modeBadge">-</span>
+      </div>
       <div class="live-warn" id="liveDataWarn"></div>
-      <span class="badge" id="modeBadge">-</span>
     </div>
   </header>
 
@@ -1182,13 +1200,16 @@
       return;
     }
     const today = new Date();
-    document.getElementById("todayDate").textContent = formatKoreanDate(today) + " 접속";
+    const dow = ['일','월','화','수','목','금','토'][today.getDay()];
+    document.getElementById("todayDate").textContent = `${today.getMonth()+1}.${today.getDate()} (${dow})`;
     const statusEl = document.getElementById("marketStatus");
     if(isMarketHoliday(today)){
-      statusEl.textContent = "휴장 · 최근 거래일 데이터 표시 중";
+      statusEl.textContent = "휴장";
+      statusEl.title = "휴장 · 최근 거래일 데이터 표시 중";
       statusEl.className = "market-status closed";
     } else {
-      statusEl.textContent = "정규장 거래일";
+      statusEl.textContent = "거래일";
+      statusEl.removeAttribute("title");
       statusEl.className = "market-status open";
     }
   }
@@ -1422,7 +1443,7 @@
       usMarketState = "장중";
     } else if (json.asOfDate) {
       const [, am, ad] = json.asOfDate.split("-");
-      usMarketState = `${Number(am)}월 ${Number(ad)}일 마감`;
+      usMarketState = `${Number(am)}/${Number(ad)} 마감`;
     } else {
       usMarketState = "장마감";
     }
@@ -1491,16 +1512,18 @@
       if (krBadge) { krBadge.textContent = "장중"; krBadge.className = "badge live"; }
     } else if (krIndexAsOfDate) {
       const [, m, d] = krIndexAsOfDate.split("-");
-      krLabel = `${Number(m)}월 ${Number(d)}일 마감`;
+      krLabel = `${Number(m)}/${Number(d)} 마감`;
       if (krBadge) { krBadge.textContent = krLabel; krBadge.className = "badge snapshot"; }
     } else if (krBasDd) {
       // Yahoo 조회가 실패했을 때만 KRX 날짜로 대체 표시
       const m = krBasDd.slice(4, 6), d = krBasDd.slice(6, 8);
-      krLabel = `${Number(m)}월 ${Number(d)}일 마감`;
+      krLabel = `${Number(m)}/${Number(d)} 마감`;
       if (krBadge) { krBadge.textContent = krLabel; krBadge.className = "badge snapshot"; }
     }
 
-    DATA.updatedAt = `국내 ${krLabel} 기준 · 해외 ${usMarketState || "장마감"} 기준 (${nowKST} KST 갱신)`;
+    // 국내·해외 기준일이 같으면 한 번만 씁니다("12/30 마감 기준"). 다르면 둘 다.
+    const usLabelNow = usMarketState || "장마감";
+    DATA.updatedAt = `${krLabel === usLabelNow ? krLabel : `국내 ${krLabel} · 해외 ${usLabelNow}`} 기준 · ${nowKST} 갱신`;
   }
 
   // ---- [하루 1번만 바뀌는 데이터의 재조회 간격] ----
@@ -1923,13 +1946,13 @@
     const krBadge = document.getElementById("krMarketBadge");
     if (krBadge && entry.krDate) {
       const [, m, d] = entry.krDate.split("-");
-      krBadge.textContent = `${Number(m)}월 ${Number(d)}일 마감`;
+      krBadge.textContent = `${Number(m)}/${Number(d)} 마감`;
       krBadge.className = "badge snapshot";
     }
     const capturedKst = entry.capturedAt
       ? new Date(entry.capturedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false })
       : "";
-    DATA.updatedAt = `국내 ${krLabel} · 해외 ${usLabel} 기준${capturedKst ? ` (${capturedKst} KST 기록)` : ""}`;
+    DATA.updatedAt = `${krLabel === usLabel ? krLabel : `국내 ${krLabel} · 해외 ${usLabel}`} 기준${capturedKst ? ` · ${capturedKst} 기록` : ""}`;
 
     // 기록에서 빠진 항목은 실시간 화면의 "갱신 실패"처럼 개수만 알려줍니다.
     const missing = [
