@@ -844,7 +844,7 @@
 
   /* ---------- 좁은 화면(폰) 정리 — 2026-12-30 ---------- */
   .panel-head-right{ display:flex; align-items:center; gap:6px; }
-  .panel-toggle{ display:none; }
+  .panel-toggle, .us-more{ display:none; }
   .cal-tab{ white-space:nowrap; }
   @media (max-width: 860px){
     .panel-toggle{
@@ -853,9 +853,18 @@
       background: var(--panel-2); color: var(--ink-dim); border:1px solid var(--line);
     }
     .panel-toggle:hover{ border-color: var(--gold); color: var(--ink); }
-    /* 접힌 상태: 미국 패널은 제목과 지수 카드만 */
-    body.us-collapsed #usPanel > :not(.panel-head):not(.index-row){ display:none; }
-    body.us-collapsed #usPanel .index-row{ margin-bottom:0; }
+    /* 접힌 상태: 미국 패널은 제목·지수 카드·펼치기 줄만. 펼친 상태: 펼치기 줄 대신 맨 아래 접기 줄 */
+    body.us-collapsed #usPanel > :not(.panel-head):not(.index-row):not(#usMoreBtn){ display:none; }
+    .us-more{
+      display:flex; align-items:center; justify-content:center; gap:6px; width:100%; height:38px; margin:4px 0 0;
+      font: inherit; font-size:12.5px; font-weight:600; cursor:pointer;
+      background: var(--panel-2); color: var(--ink-dim); border:1px solid var(--line-soft); border-radius:8px;
+    }
+    .us-more .chev{ font-size:9px; }
+    .us-more:hover{ border-color: var(--gold); color: var(--ink); }
+    body:not(.us-collapsed) #usMoreBtn{ display:none; }
+    body.us-collapsed #usLessBtn{ display:none; }
+    #usLessBtn{ margin-top:14px; }
   }
   @media (max-width: 600px){
     body{ padding-top: 16px; }
@@ -1069,12 +1078,13 @@
         </div>
         <div class="panel-head-right">
           <span class="badge" id="usMarketBadge" style="margin-bottom:2px;"></span>
-          <!-- 좁은 화면(한 줄 배치)에서만 보입니다. 미국 쪽은 EG 대시보드에서 주로 보므로 폰에선 기본으로 접어둡니다. -->
-          <button type="button" class="panel-toggle" id="usToggle" onclick="toggleUsPanel()" aria-controls="usPanel" aria-expanded="false">펼치기</button>
         </div>
       </div>
 
       <div class="index-row" id="us-index-row"></div>
+      <!-- 폰(860px 이하)에서만 보이는 펼치기/접기 줄. 미국 쪽은 EG 대시보드에서 주로 보므로 폰에선 기본으로 접어둡니다.
+           PC에선 숨겨서(display:none) 국내·미국 칸 맞춤(subgrid)에 끼지 않습니다. -->
+      <button type="button" class="us-more" id="usMoreBtn" onclick="toggleUsPanel()" aria-controls="usPanel" aria-expanded="false">미국 시황·업종 펼치기 <span class="chev">▾</span></button>
 
       <div class="sub" id="us-trend-label">S&amp;P 500 20거래일 추이</div>
       <div class="trend-chart" id="us-trend"></div>
@@ -1094,6 +1104,7 @@
 
       <div class="sub" style="margin-top:16px;">업종별 시황</div>
       <div class="sectorlist" id="us-sector-reasons"></div>
+      <button type="button" class="us-more us-less" id="usLessBtn" onclick="toggleUsPanel()" aria-controls="usPanel" aria-expanded="true">미국 시황·업종 접기 <span class="chev">▴</span></button>
     </section>
 
   </main>
@@ -3654,12 +3665,19 @@
   const US_PANEL_STORAGE_KEY = "market-dashboard-us-panel";
   function applyUsPanelState(expanded){
     document.body.classList.toggle("us-collapsed", !expanded);
-    const btn = document.getElementById("usToggle");
-    if (btn) { btn.textContent = expanded ? "접기" : "펼치기"; btn.setAttribute("aria-expanded", expanded ? "true" : "false"); }
+    for (const id of ["usMoreBtn", "usLessBtn"]) {
+      const btn = document.getElementById(id);
+      if (btn) btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    }
   }
   function toggleUsPanel(){
     const expanded = document.body.classList.contains("us-collapsed");
     applyUsPanelState(expanded);
+    // 맨 아래 접기 줄로 접으면 화면이 빈 곳으로 튀지 않게 미국 창 제목으로 올려 줍니다.
+    if (!expanded) {
+      const panel = document.getElementById("usPanel");
+      if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block:"start" });
+    }
     try { localStorage.setItem(US_PANEL_STORAGE_KEY, expanded ? "open" : "closed"); } catch(err) { /* 저장 실패는 무시 */ }
   }
   function restoreUsPanelState(){
