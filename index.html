@@ -768,11 +768,14 @@
      860px 이하는 시황 탭 폰 지수 카드처럼 한 줄짜리 행(이름 | 종가 | 주간 등락)으로 쌓습니다. */
   .wk-cards{ display:grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap:10px; margin-bottom:18px; }
   .wk-card .name{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wk-card .close .dt{ display:block; }
   @media (max-width: 860px){
     .wk-cards{ grid-template-columns: minmax(0, 1fr); gap:6px; }
     .wk-card{ display:grid; grid-template-columns: minmax(0,1fr) auto auto; grid-template-areas: "name close pct"; align-items:baseline; column-gap:12px; padding:9px 12px; }
     .wk-card .name{ grid-area:name; margin:0; font-size:12.5px; }
     .wk-card .close{ grid-area:close; margin:0; text-align:right; }
+    .wk-card .close .dt{ display:inline; }
+    .wk-card .close .dt::before{ content:" · "; }
     .wk-card .pct{ grid-area:pct; font-size:16px; min-width:68px; text-align:right; }
   }
   .wk-card{ background: var(--panel-2); border:1px solid var(--line-soft); border-radius:8px; padding:12px 14px; }
@@ -3398,7 +3401,7 @@
       const close = i.close === null ? "–" : (i.key === "usdkrw" ? `${i.close.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}원` : i.close.toLocaleString("en-US", { maximumFractionDigits: 2 }));
       return `<div class="wk-card"><div class="name">${escapeHtml(i.label)}</div>
         <div class="pct ${signCls(i.weekPct)}">${i.error ? "–" : fmtPct(i.weekPct)}</div>
-        <div class="close">${i.error ? "불러오지 못함" : `${close}${i.lastDate ? ` · ${shortMd(i.lastDate)}` : ""}`}</div></div>`;
+        <div class="close">${i.error ? "불러오지 못함" : `${close}${i.lastDate ? `<span class="dt">${shortMd(i.lastDate)}</span>` : ""}`}</div></div>`;
     }).join("");
 
     const sec = d.sectors || {};
