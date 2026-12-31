@@ -324,17 +324,16 @@
   /* 국내/해외 전환 — 실적 탭 안에서만 씁니다. 전환 줄(28px)만큼 리스트를 줄여서
      탭을 열었을 때 패널 전체 높이는 다른 탭과 같게 둡니다. */
   .earn-switch{ display:flex; gap:6px; margin-bottom:8px; }
+  /* 국내·해외 두 탭은 같은 폭(대상 범위는 표 아래 설명란에 적음). */
   .earn-sw{
-    font: inherit; font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:6px; cursor:pointer;
+    font: inherit; font-size:11.5px; font-weight:700; padding:3px 0; width:64px; text-align:center; border-radius:6px; cursor:pointer;
     border:1px solid var(--line-soft); background: transparent; color: var(--ink-faint);
   }
-  .earn-sw .sub{ font-weight:500; margin-left:4px; }
   .earn-sw.active{ border-color: var(--gold); color: var(--gold); background: rgba(var(--gold-rgb),0.1); }
   .earn-pane[hidden]{ display:none; }
   /* 발표 후 코멘트가 붙으면 행이 두 배쯤 높아져서 실적 탭만 리스트를 더 길게 둡니다. */
   .earn-pane .earn-list{ max-height: 240px; }
   @media (max-width: 480px){
-    .earn-sw .sub{ display:none; }
   }
   /* 국내 행은 해외 행(.earn-row)과 같은 칸·스타일을 그대로 쓰고, 색만 국내 상승/하락 색으로 바꿉니다. */
   .earn-kr .eps a{ color: inherit; text-decoration:none; }
@@ -919,8 +918,8 @@
 
     <div class="cal-panel" data-cal-panel="earnings" role="tabpanel">
       <div class="earn-switch" role="tablist">
-        <button type="button" class="earn-sw active" data-earn="kr" role="tab" aria-selected="true" onclick="selectEarnMarket('kr')">국내<span class="sub">코스피200·코스닥150</span></button>
-        <button type="button" class="earn-sw" data-earn="us" role="tab" aria-selected="false" onclick="selectEarnMarket('us')">해외<span class="sub">S&amp;P 500</span></button>
+        <button type="button" class="earn-sw active" data-earn="kr" role="tab" aria-selected="true" onclick="selectEarnMarket('kr')">국내</button>
+        <button type="button" class="earn-sw" data-earn="us" role="tab" aria-selected="false" onclick="selectEarnMarket('us')">해외</button>
       </div>
       <div class="earn-pane" data-earn-pane="kr">
         <div class="earn-col-heads">
@@ -931,7 +930,7 @@
           <span class="h-eps">영업이익</span>
         </div>
         <div class="earn-list" id="earningsKrList"><div class="earn-empty">국내 실적 일정을 불러오는 중입니다…</div></div>
-        <div class="earn-note" id="earningsKrNote"></div>
+        <div class="earn-note" id="earningsKrNote">코스피200·코스닥150 종목</div>
       </div>
       <div class="earn-pane" data-earn-pane="us" hidden>
         <div class="earn-col-heads">
@@ -942,7 +941,7 @@
           <span class="h-eps">EPS</span>
         </div>
         <div class="earn-list" id="earningsCalList"></div>
-        <div class="earn-note">발표 후 코멘트: EPS·매출 컨센서스 Finnhub · 주가 Yahoo · 가이던스는 뉴스 헤드라인 요약(Claude) · 매일 아침 갱신</div>
+        <div class="earn-note">S&amp;P 500 종목 · 발표 후 코멘트: EPS·매출 컨센서스 Finnhub · 주가 Yahoo · 가이던스는 뉴스 헤드라인 요약(Claude) · 매일 아침 갱신</div>
       </div>
     </div>
   </section>
@@ -2182,7 +2181,7 @@
     const el = document.getElementById("earningsKrList");
     const note = document.getElementById("earningsKrNote");
     if(!el) return;
-    if(errMsg){ el.innerHTML = `<div class="earn-empty">${escapeHtml(errMsg)}</div>`; if(note) note.textContent = ""; return; }
+    if(errMsg){ el.innerHTML = `<div class="earn-empty">${escapeHtml(errMsg)}</div>`; if(note) note.textContent = "코스피200·코스닥150 종목"; return; }
     const events = (data && Array.isArray(data.events)) ? data.events : [];
     const today = (data && data.asOf) || todayKstIso();
     if(events.length === 0){
@@ -2229,7 +2228,7 @@
     }
     if(note && data){
       const upd = data.updatedAt ? new Date(data.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
-      note.textContent = `DART IR 개최·잠정실적 공시 기준(컨센서스 없음, 사유는 공시에 적힌 경우만) · 행에 마우스를 올리면 매출·순이익·IR 시각${upd ? ` · ${upd} 갱신` : ""}${data.pendingDocs ? ` · 공시 ${data.pendingDocs}건 확인 중` : ""}`;
+      note.textContent = `코스피200·코스닥150 종목 · DART IR 개최·잠정실적 공시 기준(컨센서스 없음, 사유는 공시에 적힌 경우만) · 행에 마우스를 올리면 매출·순이익·IR 시각${upd ? ` · ${upd} 갱신` : ""}${data.pendingDocs ? ` · 공시 ${data.pendingDocs}건 확인 중` : ""}`;
     }
   }
   // 미리보기 점검용: ?earnUsFrom=YYYY-MM-DD&earnUsTo=YYYY-MM-DD 로 지난 기간 해외 실적(코멘트 포함)을 그립니다.
