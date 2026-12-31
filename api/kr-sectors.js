@@ -39,7 +39,7 @@ const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
 const { isCompositeOrSizeIndex, fetchSectorHistory, buildRotation, weekdaysBack, basDdToDate, LOOKBACK_WEEKDAYS } = require("../lib/krxSectors");
 const { isPreviewEnv, sampleSectorHistory } = require("../lib/previewFixture");
 const { fetchFlows } = require("../lib/krxFlows");
-const { getStockList, getQuickView } = require("../lib/quickView");
+const { getStockList, getQuickView, getQuickOverview } = require("../lib/quickView");
 
 const ENDPOINTS = {
   KOSPI: "https://data-dbg.krx.co.kr/svc/apis/idx/kospi_dd_trd",
@@ -173,7 +173,8 @@ async function handleFlows(req, res) {
   }
 }
 
-// 종목 퀵뷰 (?view=quick-list → 검색창용 전 종목 목록, ?view=quick&code=XXXXXX → 종목 한 장) — lib/quickView.js 참고.
+// 종목 퀵뷰 (?view=quick-list → 검색창용 전 종목 목록, ?view=quick&code=XXXXXX → 종목 한 장,
+// ?view=quick-ovw&code=XXXXXX → 기업개요만) — lib/quickView.js 참고.
 async function handleQuick(req, res) {
   try {
     if (req.query.view === "quick-list") {
@@ -185,6 +186,13 @@ async function handleQuick(req, res) {
     const code = String(req.query.code || "").trim().toUpperCase();
     if (!/^[0-9A-Z]{6}$/.test(code)) {
       res.status(400).json({ error: "code는 6자리 종목코드여야 합니다." });
+      return;
+    }
+    if (req.query.view === "quick-ovw") {
+      const o = await getQuickOverview(code);
+      // 요약이 된 건 하루, 원문으로 대신했거나 못 받았으면 10분만(다시 시도하게)
+      res.setHeader("Cache-Control", o.overview && o.overview.summarized ? "s-maxage=86400, stale-while-revalidate=86400" : "s-maxage=600");
+      res.status(200).json(o);
       return;
     }
     const data = await getQuickView(code);
@@ -200,7 +208,7 @@ async function handleQuick(req, res) {
 module.exports = async function handler(req, res) {
   if (req.query.view === "rotation") return handleRotation(req, res);
   if (req.query.view === "flows") return handleFlows(req, res);
-  if (req.query.view === "quick" || req.query.view === "quick-list") return handleQuick(req, res);
+  if (req.query.view === "quick" || req.query.view === "quick-list" || req.query.view === "quick-ovw") return handleQuick(req, res);
 
   const AUTH_KEY = process.env.KRX_AUTH_KEY;
   if (!AUTH_KEY) {

@@ -3059,6 +3059,7 @@
   let qvSuggIdx = -1;
   let qvRange = "3M";           // 차트 기간: 1M(21거래일) · 3M(63거래일) · 6M(126거래일) · 1Y(받은 1년 전체) · YTD(작년 마지막 종가부터)
   let qvReqSeq = 0;
+  const QV_OVW = {};            // 종목코드 → 기업개요(따로 불러옴). undefined=불러오는 중, null=없음
 
   function loadQuickList(){
     if (!quickListPromise) {
@@ -3174,10 +3175,22 @@
       QUICK_DATA = data;
       pushQuickRecent(data.stock.code, data.stock.name);
       renderQuick();
+      loadQuickOverview(data.stock.code);
     } catch (err) {
       if (seq !== qvReqSeq) return;
       body.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
     }
+  }
+
+  // 기업개요는 한 장을 그린 뒤 따로 받아 채웁니다(DART 뷰어가 느릴 때 한 장 전체가 기다리지 않게).
+  async function loadQuickOverview(code){
+    if (QV_OVW[code] !== undefined) return;
+    try {
+      const res = await fetch(`/api/kr-sectors?view=quick-ovw&code=${encodeURIComponent(code)}`);
+      const data = await res.json().catch(() => ({}));
+      QV_OVW[code] = res.ok && data.overview && data.overview.text ? data.overview : null;
+    } catch { QV_OVW[code] = null; }
+    if (QUICK_DATA && QUICK_DATA.stock.code === code && CURRENT_VIEW === "quick") renderQuick();
   }
 
   // 금액(원): 공통 규칙(formatKrw). 1억 미만은 만원.
@@ -3328,8 +3341,9 @@
         <div class="asof">${shortMd(p.asOf)} 기준 · ${escapeHtml(p.source || "")}</div>
       </div>` : `<div class="qv-price"><div class="asof">주가를 불러오지 못했어요.</div></div>`;
     // 기업개요: 최근 정기보고서 '사업의 개요'를 Claude가 3줄 안쪽으로 요약(실패하면 원문 앞 두세 문장). 없으면 칸을 비웁니다.
-    const ov = d.overview;
-    const ovwHtml = ov && ov.text ? `<div class="qv-ovw">
+    const ov = QV_OVW[s.code];
+    const ovwHtml = ov === undefined ? `<div class="qv-ovw"><div class="t" style="color:var(--ink-faint)">기업개요 불러오는 중…</div></div>`
+      : ov && ov.text ? `<div class="qv-ovw">
         <div class="t" title="눌러서 펼치기·접기" onclick="this.parentNode.classList.toggle('open')">${escapeHtml(ov.text)}</div>
         ${ov.report ? `<div class="src"><a href="${safeHttpUrl(ov.report.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ov.report.title)} 사업의 개요${ov.summarized ? " · Claude 요약" : ""} ↗</a></div>` : ""}
       </div>` : "";
