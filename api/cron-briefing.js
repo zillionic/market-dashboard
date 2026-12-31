@@ -55,6 +55,7 @@ const { redisGet, redisSet, redisCommand } = require("../lib/upstash");
 // 날짜별 아카이브(지난 시황 다시 보기) — 저장 구조·국내 업종 다음 날 채우기는 lib/archive.js 참고.
 const { captureLiveResponses, runArchiveStep } = require("../lib/archive");
 const { notionSkipReason } = require("../lib/notionSchedule");
+const { addUsEarningsComments } = require("../lib/usEarningsComments");
 
 // vercel.json의 maxDuration(초 단위)과 반드시 일치시켜야 하는 값. 아래 시간 예산
 // 가드가 이 값을 기준으로 "지금 노션 단계를 시작해도 안전한지"를 판단합니다.
@@ -460,12 +461,13 @@ const MAX_NEW_MARKETCAP_LOOKUPS = 30; // 캐시에 없는 신규 종목에 대�
 // persistMcapCache=false면 시총 캐시(earnings:marketcap)를 Redis에 쓰지 않습니다
 // (?debugEarnings=1을 &save=1 없이 호출했을 때 "Upstash에 아무것도 안 씀"이 실제로
 // 지켜지도록 — 예전엔 이 캐시만 조건 없이 항상 저장돼서 주석과 실제 동작이 달랐습니다).
-async function fetchEarningsCalendar(persistMcapCache = true) {
+async function fetchEarningsCalendar(persistMcapCache = true, range = null) {
   if (!FINNHUB_API_KEY) return [];
 
   // 매크로 캘린더와 같은 규칙: 지난 영업일(전일, 주말이면 그 전 금요일)부터 오늘+5일까지.
-  const fromStr = previousBusinessDayStr();
-  const toStr = nyDateStr(5);
+  // range({from,to})는 진단 주소에서 지난 실적 시즌을 점검할 때만 씁니다.
+  const fromStr = range ? range.from : previousBusinessDayStr();
+  const toStr = range ? range.to : nyDateStr(5);
 
   const [sp500Map, rawEntries, mcapCache] = await Promise.all([
     fetchSp500Constituents(),
@@ -509,6 +511,8 @@ async function fetchEarningsCalendar(persistMcapCache = true) {
       marketCap: mcapCache[e.symbol] ? mcapCache[e.symbol].value : null, // 단위: 백만 달러
       epsActual: Number.isFinite(e.epsActual) ? e.epsActual : null,
       epsEstimate: Number.isFinite(e.epsEstimate) ? e.epsEstimate : null,
+      revenueActual: Number.isFinite(e.revenueActual) ? e.revenueActual : null,     // 단위: 달러
+      revenueEstimate: Number.isFinite(e.revenueEstimate) ? e.revenueEstimate : null,
       hour: e.hour || null,
     };
   });
@@ -1801,15 +1805,25 @@ module.exports = async function handler(req, res) {
   // (기본은 Upstash에 쓰지 않음, FINNHUB_API_KEY 미설정이면 빈 배열이 정상입니다).
   // ?debugEarnings=1&save=1 을 붙이면 대시보드가 실제로 읽는 캐시(earnings:calendar)에도
   // 그 자리에서 바로 저장합니다.
+  // &from=YYYY-MM-DD&to=YYYY-MM-DD 로 지난 기간을, &comments=1 로 발표 후 코멘트까지 확인합니다
+  // (기간을 바꾼 경우엔 저장하지 않습니다).
   if (req.query.debugEarnings) {
     try {
-      const events = await fetchEarningsCalendar(!!req.query.save);
+      const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || "");
+      const range = isDay(req.query.from) && isDay(req.query.to) ? { from: req.query.from, to: req.query.to } : null;
+      if (range) req.query.save = "";
+      const events = await fetchEarningsCalendar(!!req.query.save, range);
+      let commentStats = null;
+      if (req.query.comments || req.query.save) {
+        const prevEvents = range ? [] : await redisGet("earnings:calendar").catch(() => null);
+        commentStats = await addUsEarningsComments(events, { prevEvents, finnhubToken: FINNHUB_API_KEY, budgetMs: 25000 });
+      }
       let saved = false;
       if (req.query.save) {
         await redisSet("earnings:calendar", events);
         saved = true;
       }
-      res.status(200).json({ hasApiKey: !!FINNHUB_API_KEY, saved, events });
+      res.status(200).json({ hasApiKey: !!FINNHUB_API_KEY, saved, commentStats, events });
     } catch (err) {
       res.status(500).json({ error: String(err) });
     }
@@ -2010,6 +2024,13 @@ module.exports = async function handler(req, res) {
       })(),
       (async () => {
         const events = await fetchEarningsCalendar();
+        // 발표 끝난 행의 한 줄 코멘트. 실패해도 캘린더는 그대로 저장합니다(코멘트만 빠짐).
+        try {
+          const prevEvents = await redisGet("earnings:calendar").catch(() => null);
+          await addUsEarningsComments(events, { prevEvents, finnhubToken: FINNHUB_API_KEY, budgetMs: 20000 });
+        } catch (err) {
+          console.warn("해외 실적 코멘트 생성 실패, 코멘트 없이 저장합니다:", err);
+        }
         await redisSet("earnings:calendar", events);
       })(),
       (async () => {

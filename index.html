@@ -342,6 +342,31 @@
   .earn-kr .eps .val.down{ color: var(--kr-down); }
   .earn-note{ font-size:10.5px; color: var(--ink-faint); margin-top:6px; }
 
+  /* 발표가 끝난 행 아래 한 줄 코멘트(국내·해외 공통). 행을 줄바꿈 가능하게 하고 코멘트는 한 줄을 다 씁니다.
+     폰에서는 두 줄까지 자연스럽게 꺾입니다. */
+  .earn-row.has-cmt{ flex-wrap:wrap; row-gap:5px; }
+  .earn-cmt{
+    flex-basis:100%; display:flex; align-items:flex-start; gap:6px;
+    font-size:11.5px; line-height:1.45; color: var(--ink-dim);
+    border-top:1px dashed var(--line-soft); padding-top:5px; white-space:normal;
+  }
+  .earn-cmt .badge{
+    flex-shrink:0; font-size:10.5px; font-weight:700; padding:0 6px; border-radius:4px; line-height:17px;
+    border:1px solid var(--line-soft); color: var(--ink-faint);
+  }
+  .earn-cmt .badge.up{ color: var(--us-up); border-color: color-mix(in srgb, var(--us-up) 45%, transparent); background: color-mix(in srgb, var(--us-up) 12%, transparent); }
+  .earn-cmt .badge.down{ color: var(--us-down); border-color: color-mix(in srgb, var(--us-down) 45%, transparent); background: color-mix(in srgb, var(--us-down) 12%, transparent); }
+  .earn-kr .earn-cmt .badge.up{ color: var(--kr-up); border-color: color-mix(in srgb, var(--kr-up) 45%, transparent); background: color-mix(in srgb, var(--kr-up) 12%, transparent); }
+  .earn-kr .earn-cmt .badge.down{ color: var(--kr-down); border-color: color-mix(in srgb, var(--kr-down) 45%, transparent); background: color-mix(in srgb, var(--kr-down) 12%, transparent); }
+  .earn-cmt .txt{ min-width:0; }
+  .earn-cmt .up{ color: var(--us-up); }
+  .earn-cmt .down{ color: var(--us-down); }
+  .earn-kr .earn-cmt .up{ color: var(--kr-up); }
+  .earn-kr .earn-cmt .down{ color: var(--kr-down); }
+  .earn-cmt .why{ color: var(--ink); }
+  .earn-cmt a{ color: var(--ink-faint); text-decoration:none; }
+  .earn-cmt a:hover{ color: var(--gold); text-decoration:underline; }
+
   @media (min-width:520px){
     .earn-row .sector, .earn-col-heads .h-sector{ display:block; }
   }
@@ -916,6 +941,7 @@
           <span class="h-eps">EPS</span>
         </div>
         <div class="earn-list" id="earningsCalList"></div>
+        <div class="earn-note">발표 후 코멘트: EPS·매출 컨센서스 Finnhub · 주가 Yahoo · 가이던스는 뉴스 헤드라인 요약(Claude) · 매일 아침 갱신</div>
       </div>
     </div>
   </section>
@@ -2059,16 +2085,68 @@
       } else {
         epsHtml = `<span class="label">발표 예정</span><span class="val pending">예상치 없음</span>`;
       }
+      const cmt = usEarningsCommentHtml(e);
       return `
-        <div class="earn-row">
+        <div class="earn-row${cmt ? " has-cmt" : ""}">
           <span class="date mono">${formatShortKoreanDate(e.date)}</span>
           <span class="co"><span class="name"><a href="https://finance.yahoo.com/quote/${encodeURIComponent(e.symbol)}" target="_blank" rel="noopener">${escapeHtml(e.name)}</a></span><span class="ticker">${escapeHtml(e.symbol)}</span></span>
           <span class="sector">${escapeHtml(e.sector || "")}</span>
           <span class="mcap">${mcapStr || ""}</span>
           <span class="eps">${epsHtml}</span>
+          ${cmt}
         </div>
       `;
     }).join("");
+  }
+
+  // ---- 실적 발표 후 한 줄 코멘트 ----
+  // 해외: 아침 크론이 붙인 e.comment(EPS·매출 컨센서스 괴리, 주가 반응, 가이던스 — lib/usEarningsComments.js).
+  // 국내: 잠정실적 숫자(전분기·전년 대비)와 공시에 적힌 사유(lib/krEarnings.js). 발표 전 행엔 안 붙습니다.
+  function signedPct(v){ return `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`; }
+  function pctSpan(v){ return `<span class="${v >= 0 ? "up" : "down"}">${signedPct(v)}</span>`; }
+  function usEarningsCommentHtml(e){
+    const c = e && e.comment;
+    if(!c || !Number.isFinite(e.epsActual)) return "";
+    const VERDICT = { beat: ["상회", "up"], inline: ["부합", ""], miss: ["하회", "down"] };
+    const v = VERDICT[c.verdict];
+    const parts = [];
+    if(Number.isFinite(c.epsGap)) parts.push(`EPS 예상 대비 ${pctSpan(c.epsGap)}`);
+    if(Number.isFinite(c.revGap)) parts.push(`매출 ${pctSpan(c.revGap)}`);
+    if(c.reaction && Number.isFinite(c.reaction.pct)){
+      const lab = { sameDay: "당일 주가", nextDay: "다음 날 주가", afterHours: "시간외" }[c.reaction.kind] || "주가";
+      parts.push(`${lab} ${pctSpan(c.reaction.pct)}`);
+    }
+    if(c.guidance) parts.push(`<span class="why">${escapeHtml(c.guidance)}</span>`);
+    if(!parts.length && !v) return "";
+    const badge = v ? `<span class="badge ${v[1]}">${v[0]}</span>` : `<span class="badge">발표</span>`;
+    return `<div class="earn-cmt">${badge}<span class="txt">${parts.join(" · ") || "컨센서스 없음"}</span></div>`;
+  }
+  function krEarningsCommentHtml(r){
+    if(!r || !r.op) return "";
+    const op = r.op;
+    const TURN = { "흑자전환": ["흑자전환", "up"], "적자전환": ["적자전환", "down"], "적자지속": ["적자지속", "down"] };
+    // 배지: 영업이익 증감 방향(전년 같은 분기 기준, 없으면 전분기)
+    let badge;
+    if(op.turn) badge = TURN[op.turn];
+    else if(Number.isFinite(op.yoy)) badge = [op.yoy >= 0 ? "증가" : "감소", op.yoy >= 0 ? "up" : "down"];
+    else if(op.qoqTurn) badge = TURN[op.qoqTurn];
+    else if(Number.isFinite(op.qoq)) badge = [op.qoq >= 0 ? "증가" : "감소", op.qoq >= 0 ? "up" : "down"];
+    const chg = (pct, turn) => turn ? `<span class="${turn === "흑자전환" ? "up" : "down"}">${turn === "흑자전환" ? "흑전" : turn === "적자전환" ? "적전" : "적지"}</span>` : (Number.isFinite(pct) ? pctSpan(pct) : null);
+    const parts = [];
+    const q = chg(op.qoq, op.qoqTurn), y = chg(op.yoy, op.turn);
+    const opBits = [q ? `전분기 ${q}` : "", y ? `전년 ${y}` : ""].filter(Boolean).join(", ");
+    if(opBits) parts.push(`영업이익 ${opBits}`);
+    if(r.revenue){
+      const ry = chg(r.revenue.yoy, r.revenue.turn);
+      if(ry) parts.push(`${escapeHtml(r.revLabel || "매출")} 전년 ${ry}`);
+    }
+    if(r.reason && r.reason.text){
+      const src = r.reason.rceptNo ? `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(r.reason.rceptNo)}" target="_blank" rel="noopener">(${escapeHtml(r.reason.source || "공시")})</a>` : "";
+      parts.push(`<span class="why">${escapeHtml(r.reason.text)}</span> ${src}`);
+    }
+    if(!parts.length) return "";
+    const b = badge ? `<span class="badge ${badge[1]}">${badge[0]}</span>` : "";
+    return `<div class="earn-cmt">${b}<span class="txt">${parts.join(" · ")}</span></div>`;
   }
 
   // ---- [국내 실적 캘린더] 코스피200·코스닥150 — DART IR 개최 공시(발표일)와 잠정실적 공시(결과) ----
@@ -2142,20 +2220,22 @@
           const inner = `<span class="label">${status}</span><span class="val pending">${when}</span>`;
           epsHtml = e.irRceptNo ? `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.irRceptNo)}" target="_blank" rel="noopener">${inner}</a>` : inner;
         }
+        const cmt = krEarningsCommentHtml(r);
         return `
-          <div class="earn-row earn-kr" title="${escapeHtml(tip.join("\n"))}">
+          <div class="earn-row earn-kr${cmt ? " has-cmt" : ""}" title="${escapeHtml(tip.join("\n"))}">
             <span class="date mono">${formatShortKoreanDate(e.date)}</span>
             <span class="co"><span class="name"><a href="https://finance.naver.com/item/main.naver?code=${encodeURIComponent(code)}" target="_blank" rel="noopener">${escapeHtml(e.name)}</a></span><span class="ticker">${escapeHtml(code)}</span></span>
             <span class="sector">${escapeHtml(e.sector || e.index || "")}</span>
             <span class="mcap">${formatMcapKrw(e.mcap)}</span>
             <span class="eps">${epsHtml}</span>
+            ${cmt}
           </div>
         `;
       }).join("");
     }
     if(note && data){
       const upd = data.updatedAt ? new Date(data.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
-      note.textContent = `DART IR 개최·잠정실적 공시 기준 · 행에 마우스를 올리면 매출·순이익·IR 시각${upd ? ` · ${upd} 갱신` : ""}${data.pendingDocs ? ` · 공시 ${data.pendingDocs}건 확인 중` : ""}`;
+      note.textContent = `DART IR 개최·잠정실적 공시 기준(컨센서스 없음, 사유는 공시에 적힌 경우만) · 행에 마우스를 올리면 매출·순이익·IR 시각${upd ? ` · ${upd} 갱신` : ""}${data.pendingDocs ? ` · 공시 ${data.pendingDocs}건 확인 중` : ""}`;
     }
   }
   async function loadKrEarnings(){
