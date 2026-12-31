@@ -609,6 +609,10 @@
     display:inline-flex; align-items:center; justify-content:center; }
   .qv-range button.on{ color: var(--gold); border-color: var(--gold); background: rgba(var(--gold-rgb),0.12); }
   .qv-chart svg{ display:block; width:100%; height:auto; }
+  .qv-chart-plot{ position:relative; }
+  .qv-chart-plot svg{ cursor:crosshair; touch-action:pan-y; }
+  .qv-chart-plot .trend-crosshair{ stroke: var(--ink-faint); stroke-width:1; opacity:0; pointer-events:none; }
+  .qv-chart-plot .trend-dot{ opacity:0; pointer-events:none; }
   .qv-chart .axis{ font-size:10.5px; fill: var(--ink-faint); font-family:'JetBrains Mono', monospace; }
   .qv-grid{ display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:10px; }
   .qv-box{ min-width:0; border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:12px; }
@@ -3114,13 +3118,64 @@
     const lastYear = points[points.length - 1][0].slice(0, 4);
     const dLabel = (iso) => iso.slice(0, 4) !== lastYear ? `${iso.slice(2, 4)}.${shortMd(iso)}` : shortMd(iso);
     const dl = (i, anchor) => `<text class="axis" x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}">${dLabel(points[i][0])}</text>`;
+    QV_CHART = { points, W, H, padT, padB, x, y, color, lastYear };
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="주가 차트">
       ${ticks}
       <path d="${area}" fill="${color}" opacity="0.10"/>
       <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/>
       <circle cx="${x(lastIdx).toFixed(1)}" cy="${y(vals[lastIdx]).toFixed(1)}" r="3" fill="${color}"/>
       ${dl(0, "start")}${dl(Math.floor(lastIdx / 2), "middle")}${dl(lastIdx, "end")}
-    </svg>`;
+      <line class="trend-crosshair" x1="0" y1="${padT}" x2="0" y2="${H - padB}"></line>
+      <circle class="trend-dot" r="4" fill="${color}" stroke="var(--panel)" stroke-width="2"></circle>
+    </svg>
+    <div class="trend-tooltip" id="qvChartTip"></div>`;
+  }
+  // 차트에 마우스를 올리거나(PC) 손가락으로 누르고 좌우로 훑으면(폰) 그날 날짜·종가를 보여줍니다.
+  // 오늘 시황의 20거래일 추이 차트와 같은 모양(세로선·점·작은 상자)입니다.
+  let QV_CHART = null;
+  function bindQuickChartHover(){
+    const wrap = document.querySelector("#qvBody .qv-chart-plot");
+    const c = QV_CHART;
+    if (!wrap || !c) return;
+    const svg = wrap.querySelector("svg");
+    const cross = wrap.querySelector(".trend-crosshair");
+    const dot = wrap.querySelector(".trend-dot");
+    const tip = wrap.querySelector("#qvChartTip");
+    if (!svg || !cross || !dot || !tip) return;
+    const n = c.points.length;
+    const idxAt = (clientX) => {
+      const rect = svg.getBoundingClientRect();
+      const relX = (clientX - rect.left) / rect.width * c.W;
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i < n; i++) { const d = Math.abs(c.x(i) - relX); if (d < bestD) { bestD = d; best = i; } }
+      return best;
+    };
+    const label = (iso) => {
+      const [yy, m, d] = iso.split("-");
+      return `${yy !== c.lastYear ? `${yy}.` : ""}${Number(m)}.${Number(d)}`;
+    };
+    const show = (i) => {
+      const [iso, v] = c.points[i];
+      const px = c.x(i), py = c.y(v);
+      cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.style.opacity = 1;
+      dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.style.opacity = 1;
+      const rect = svg.getBoundingClientRect();
+      const sx = rect.width / c.W, sy = rect.height / c.H;
+      // 상자가 차트 양 끝에서 잘리지 않게 가운데 기준 위치를 안쪽으로 당깁니다.
+      const half = (tip.offsetWidth || 80) / 2;
+      const left = Math.max(half, Math.min(rect.width - half, px * sx));
+      tip.style.left = `${left}px`;
+      tip.style.top = `${py * sy - 10}px`;
+      tip.innerHTML = `<div class="d">${label(iso)}</div><div class="mono">${fmtPrice(v)}원</div>`;
+      tip.style.opacity = 1;
+    };
+    const hide = () => { cross.style.opacity = 0; dot.style.opacity = 0; tip.style.opacity = 0; };
+    svg.addEventListener("mousemove", (e) => show(idxAt(e.clientX)));
+    svg.addEventListener("mouseleave", hide);
+    svg.addEventListener("touchstart", (e) => { if (e.touches[0]) show(idxAt(e.touches[0].clientX)); }, { passive: true });
+    svg.addEventListener("touchmove", (e) => { if (e.touches[0]) { show(idxAt(e.touches[0].clientX)); e.preventDefault(); } }, { passive: false });
+    svg.addEventListener("touchend", hide);
+    svg.addEventListener("touchcancel", hide);
   }
   function setQuickRange(r){ qvRange = r; renderQuick(); }
   // YTD는 작년 마지막 거래일 종가를 시작점으로 넣습니다. 그래서 1월 첫 거래일에도 점이 2개 이상이라 선이 그려집니다.
@@ -3217,7 +3272,7 @@
       <div class="qv-stats">${stats}</div>
       <div class="qv-chart">
         <div class="qv-chart-head"><h3>주가</h3><div class="qv-range">${rangeBtns}</div></div>
-        ${quickChartSvg(chartPts)}
+        <div class="qv-chart-plot">${quickChartSvg(chartPts)}</div>
       </div>
       <div class="qv-grid">
         <div class="qv-box"><h3>수급 (순매수)</h3><div class="cap">최근 ${f && f.days ? f.days.length : 0}거래일${lastFlow ? ` · ${lastFlow} 장까지` : ""} · 거래대금 기준</div>${flowHtml}</div>
@@ -3228,6 +3283,7 @@
       ${errs}
       <div class="muted-note">${escapeHtml(d.sources || "")}. 검색할 때 그 종목만 불러오고 5분간 같은 값을 보여줍니다.</div>
     </div>`;
+    bindQuickChartHover();
   }
 
   function setView(view){
