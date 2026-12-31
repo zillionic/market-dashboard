@@ -2238,6 +2238,18 @@
       note.textContent = `DART IR 개최·잠정실적 공시 기준(컨센서스 없음, 사유는 공시에 적힌 경우만) · 행에 마우스를 올리면 매출·순이익·IR 시각${upd ? ` · ${upd} 갱신` : ""}${data.pendingDocs ? ` · 공시 ${data.pendingDocs}건 확인 중` : ""}`;
     }
   }
+  // 미리보기 점검용: ?earnUsFrom=YYYY-MM-DD&earnUsTo=YYYY-MM-DD 로 지난 기간 해외 실적(코멘트 포함)을 그립니다.
+  // 서버 진단 주소를 쓰므로 운영에서는 인증이 없어 그냥 실패하고 원래 표가 그대로 남습니다.
+  async function loadUsEarningsTestRange(){
+    const q = new URLSearchParams(location.search);
+    const from = q.get("earnUsFrom"), to = q.get("earnUsTo");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(from || "") || !/^\d{4}-\d{2}-\d{2}$/.test(to || "")) return;
+    try {
+      const res = await fetch(`/api/cron-briefing?debugEarnings=1&comments=1&from=${from}&to=${to}`);
+      const j = await res.json();
+      if(res.ok && Array.isArray(j.events)) { renderEarningsCalendar(j.events); selectEarnMarket("us"); }
+    } catch(err) { console.warn("해외 실적 점검 기간 불러오기 실패:", err); }
+  }
   async function loadKrEarnings(){
     if(ARCHIVE_ENTRY){ renderKrEarnings(null, "지난 기록에는 국내 실적 일정이 없습니다. 해외 탭을 봐주세요."); return; }
     try {
@@ -3451,6 +3463,7 @@
     loadRotationPanel(); // 기다리지 않음 — 서버가 하루 단위로 캐시합니다.
     loadFlowsPanel(); // 기다리지 않음 — 서버가 캐시합니다. 시황 코멘트에 수급 한 줄도 여기서 붙습니다.
     loadKrEarnings(); // 기다리지 않음 — 서버가 30분 단위로 갱신합니다.
+    loadUsEarningsTestRange(); // ?earnUsFrom=&earnUsTo= 미리보기 점검용(없으면 아무것도 안 함)
     populateArchiveSelect(); // 기다리지 않음 — 목록이 늦게 와도 화면은 먼저 그립니다.
     if(USE_LIVE_API && !ARCHIVE_ENTRY){ await fetchLiveData(); }
     initialLoadDone = true;
