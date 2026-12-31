@@ -580,7 +580,7 @@
   .qv-range{ display:flex; gap:4px; }
   .qv-range button{ font: inherit; font-size:11.5px; cursor:pointer; color: var(--ink-dim); background:none; border:1px solid var(--line); border-radius:6px; padding:2px 8px; }
   .qv-range button.on{ color: var(--gold); border-color: var(--gold); background: rgba(var(--gold-rgb),0.12); }
-  .qv-chart svg{ display:block; width:100%; height:180px; }
+  .qv-chart svg{ display:block; width:100%; height:auto; }
   .qv-chart .axis{ font-size:10.5px; fill: var(--ink-faint); font-family:'JetBrains Mono', monospace; }
   .qv-grid{ display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:10px; }
   .qv-box{ min-width:0; border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:12px; }
@@ -612,7 +612,6 @@
     .qv-stats{ gap:6px; }
     .qv-stat{ padding:8px 10px; }
     .qv-stat .val{ font-size:14.5px; }
-    .qv-chart svg{ height:150px; }
   }
 
   /* 넓은 패널(국내 업종 로테이션·주간 요약). .panel은 PC 폭에서 subgrid 규칙이 걸려 있어서 따로 둡니다. */
@@ -3003,9 +3002,13 @@
     return Math.round(v).toLocaleString("ko-KR");
   }
 
+  // 글자가 늘어나지 않게 그릴 때의 실제 폭(px)으로 viewBox를 잡습니다. 창 크기가 바뀌면 다시 그립니다.
   function quickChartSvg(points){
     if (!points || points.length < 2) return `<div class="sector-empty">차트 데이터가 없어요.</div>`;
-    const W = 600, H = 180, padL = 4, padR = 52, padT = 10, padB = 20;
+    const box = document.getElementById("qvBody");
+    const W = Math.max(280, Math.round((box && box.clientWidth ? box.clientWidth : 600) - 26));
+    const H = window.matchMedia("(max-width: 480px)").matches ? 150 : 180;
+    const padL = 4, padR = 52, padT = 10, padB = 20;
     const vals = points.map((p) => p[1]);
     let min = Math.min(...vals), max = Math.max(...vals);
     if (min === max) { min *= 0.99; max *= 1.01; }
@@ -3020,15 +3023,21 @@
        <text class="axis" x="${W - padR + 6}" y="${(y(v) + 3.5).toFixed(1)}">${fmtPrice(v)}</text>`).join("");
     const lastIdx = points.length - 1;
     const dl = (i, anchor) => `<text class="axis" x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}">${shortMd(points[i][0])}</text>`;
-    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="주가 차트">
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="주가 차트">
       ${ticks}
       <path d="${area}" fill="${color}" opacity="0.10"/>
-      <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/>
       <circle cx="${x(lastIdx).toFixed(1)}" cy="${y(vals[lastIdx]).toFixed(1)}" r="3" fill="${color}"/>
       ${dl(0, "start")}${dl(Math.floor(lastIdx / 2), "middle")}${dl(lastIdx, "end")}
     </svg>`;
   }
   function setQuickRange(n){ qvRange = n; renderQuick(); }
+  let qvResizeTimer = null;
+  window.addEventListener("resize", () => {
+    if (CURRENT_VIEW !== "quick" || !QUICK_DATA) return;
+    clearTimeout(qvResizeTimer);
+    qvResizeTimer = setTimeout(renderQuick, 200);
+  });
 
   function renderQuick(){
     const d = QUICK_DATA;
