@@ -3170,10 +3170,13 @@
     const show = (i) => {
       const [iso, v] = c.points[i];
       const px = c.x(i), py = c.y(v);
-      cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.style.opacity = 1;
-      dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.style.opacity = 1;
       const rect = svg.getBoundingClientRect();
       const sx = rect.width / c.W, sy = rect.height / c.H;
+      // 시황 차트처럼 세로선은 상자 아래부터 바닥까지만 그립니다(상자 위로는 선이 안 보이게).
+      const lineTop = Math.max(c.padT, py - 10 / (sy || 1));
+      cross.setAttribute("x1", px); cross.setAttribute("x2", px);
+      cross.setAttribute("y1", lineTop); cross.setAttribute("y2", c.H - c.padB); cross.style.opacity = 1;
+      dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.style.opacity = 1;
       // 상자가 차트 양 끝에서 잘리지 않게 가운데 기준 위치를 안쪽으로 당깁니다.
       const half = (tip.offsetWidth || 80) / 2;
       const left = Math.max(half, Math.min(rect.width - half, px * sx));
