@@ -3107,7 +3107,7 @@
       <div class="qv-grid">
         <div class="qv-box"><h3>수급 (순매수)</h3><div class="cap">최근 ${f && f.days ? f.days.length : 0}거래일${lastFlow ? ` · ${lastFlow} 장까지` : ""} · 거래대금 기준</div>${flowHtml}</div>
         <div class="qv-box"><h3>IR · 실적 일정</h3><div class="qv-events">${evLines.join("")}</div>
-          <h3>최근 공시</h3>${discHtml}</div>
+          <h3>최근 공시</h3>${discHtml}${d.disclosureNote ? `<div class="muted-note" style="margin-top:8px">${escapeHtml(d.disclosureNote)}</div>` : ""}</div>
       </div>
       ${extras}
       ${errs}

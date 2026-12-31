@@ -39,7 +39,7 @@ const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
 const { isCompositeOrSizeIndex, fetchSectorHistory, buildRotation, weekdaysBack, basDdToDate, LOOKBACK_WEEKDAYS } = require("../lib/krxSectors");
 const { isPreviewEnv, sampleSectorHistory } = require("../lib/previewFixture");
 const { fetchFlows } = require("../lib/krxFlows");
-const { getStockList, getQuickView, probe: quickProbe } = require("../lib/quickView");
+const { getStockList, getQuickView } = require("../lib/quickView");
 
 const ENDPOINTS = {
   KOSPI: "https://data-dbg.krx.co.kr/svc/apis/idx/kospi_dd_trd",
@@ -187,12 +187,7 @@ async function handleQuick(req, res) {
       res.status(400).json({ error: "code는 6자리 종목코드여야 합니다." });
       return;
     }
-    if (req.query.only) {
-      res.setHeader("Cache-Control", "no-store");
-      res.status(200).json(await quickProbe(code, String(req.query.only)));
-      return;
-    }
-    const data = await getQuickView(code, { debug: req.query.debug === "1" });
+    const data = await getQuickView(code);
     // 장중 값이 섞이므로 5분만 캐시합니다. 일부가 빠졌으면 1분.
     res.setHeader("Cache-Control", data.errors.length ? "s-maxage=60" : "s-maxage=300, stale-while-revalidate=300");
     res.status(200).json(data);
