@@ -603,7 +603,10 @@
   .qv-chart-head{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
   .qv-chart-head h3, .qv-box h3{ font-size:13.5px; font-weight:700; }
   .qv-range{ display:flex; gap:4px; }
-  .qv-range button{ font: inherit; font-size:11.5px; cursor:pointer; color: var(--ink-dim); background:none; border:1px solid var(--line); border-radius:6px; padding:2px 8px; }
+  /* 기간 버튼 4개(3M·6M·1Y·YTD)는 같은 폭. 가장 긴 YTD 기준으로 맞춤 */
+  .qv-range button{ font-family:'JetBrains Mono', monospace; font-size:11.5px; cursor:pointer; color: var(--ink-dim); background:none;
+    border:1px solid var(--line); border-radius:6px; box-sizing:border-box; width:40px; height:24px; padding:0;
+    display:inline-flex; align-items:center; justify-content:center; }
   .qv-range button.on{ color: var(--gold); border-color: var(--gold); background: rgba(var(--gold-rgb),0.12); }
   .qv-chart svg{ display:block; width:100%; height:auto; }
   .qv-chart .axis{ font-size:10.5px; fill: var(--ink-faint); font-family:'JetBrains Mono', monospace; }
@@ -2938,7 +2941,7 @@
   let quickInited = false;
   let qvSuggItems = [];
   let qvSuggIdx = -1;
-  let qvRange = 63;             // 차트 기간(거래일): 63≈3개월, 126≈6개월, 0=1년 전체
+  let qvRange = "3M";           // 차트 기간: 3M(63거래일) · 6M(126거래일) · 1Y(받은 1년 전체) · YTD(작년 마지막 종가부터)
   let qvReqSeq = 0;
 
   function loadQuickList(){
@@ -3116,7 +3119,20 @@
       ${dl(0, "start")}${dl(Math.floor(lastIdx / 2), "middle")}${dl(lastIdx, "end")}
     </svg>`;
   }
-  function setQuickRange(n){ qvRange = n; renderQuick(); }
+  function setQuickRange(r){ qvRange = r; renderQuick(); }
+  // YTD는 작년 마지막 거래일 종가를 시작점으로 넣습니다. 그래서 1월 첫 거래일에도 점이 2개 이상이라 선이 그려집니다.
+  function quickRangePoints(chart, range){
+    const pts = chart || [];
+    if (range === "6M") return pts.slice(-126);
+    if (range === "1Y") return pts;
+    if (range === "YTD") {
+      if (!pts.length) return pts;
+      const y = pts[pts.length - 1][0].slice(0, 4);
+      const first = pts.findIndex((p) => p[0].slice(0, 4) === y);
+      return first > 0 ? pts.slice(first - 1) : pts;
+    }
+    return pts.slice(-63);
+  }
   let qvResizeTimer = null;
   window.addEventListener("resize", () => {
     if (CURRENT_VIEW !== "quick" || !QUICK_DATA) return;
@@ -3146,9 +3162,9 @@
       ["수익률 1개월 · 3개월", `<span class="${signCls(r.m1)}">${fmtPct(r.m1, 1)}</span> · <span class="${signCls(r.m3)}">${fmtPct(r.m3, 1)}</span>`, r.ytd !== null && r.ytd !== undefined ? `올해 ${fmtPct(r.ytd, 1)}` : ""],
     ].map(([lbl, val, sub, cls]) => `<div class="qv-stat"><div class="lbl">${lbl}</div><div class="val ${cls || ""}">${val}</div>${sub ? `<div class="sub2">${escapeHtml(sub)}</div>` : ""}</div>`).join("");
 
-    const chartPts = qvRange ? (d.chart || []).slice(-qvRange) : (d.chart || []);
-    const rangeBtns = [[63, "3개월"], [126, "6개월"], [0, "1년"]].map(([n, l]) =>
-      `<button type="button" class="${qvRange === n ? "on" : ""}" onclick="setQuickRange(${n})">${l}</button>`).join("");
+    const chartPts = quickRangePoints(d.chart, qvRange);
+    const rangeBtns = [["3M", "3개월"], ["6M", "6개월"], ["1Y", "1년"], ["YTD", "올해 초부터"]].map(([k, tip]) =>
+      `<button type="button" class="${qvRange === k ? "on" : ""}" title="${tip}" aria-label="${tip}" onclick="setQuickRange('${k}')">${k}</button>`).join("");
 
     const f = d.flows;
     let flowHtml;
