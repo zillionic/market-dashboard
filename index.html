@@ -3327,11 +3327,11 @@
         <div class="d ${signCls(p.chg)}">${p.chg === null ? "–" : `${p.chg > 0 ? "▲" : p.chg < 0 ? "▼" : ""}${fmtPrice(Math.abs(p.chg))} (${fmtPct(p.pct)})`}</div>
         <div class="asof">${shortMd(p.asOf)} 기준 · ${escapeHtml(p.source || "")}</div>
       </div>` : `<div class="qv-price"><div class="asof">주가를 불러오지 못했어요.</div></div>`;
-    // 기업개요: 최근 정기보고서 '사업의 개요' 앞 두세 문장(원문 그대로). 없으면 칸을 비웁니다.
+    // 기업개요: 최근 정기보고서 '사업의 개요'를 Claude가 3줄 안쪽으로 요약(실패하면 원문 앞 두세 문장). 없으면 칸을 비웁니다.
     const ov = d.overview;
     const ovwHtml = ov && ov.text ? `<div class="qv-ovw">
         <div class="t" title="눌러서 펼치기·접기" onclick="this.parentNode.classList.toggle('open')">${escapeHtml(ov.text)}</div>
-        ${ov.report ? `<div class="src"><a href="${safeHttpUrl(ov.report.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ov.report.title)} · 사업의 개요 ↗</a></div>` : ""}
+        ${ov.report ? `<div class="src"><a href="${safeHttpUrl(ov.report.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ov.report.title)} 사업의 개요${ov.summarized ? " · Claude 요약" : ""} ↗</a></div>` : ""}
       </div>` : "";
     const chartPts = quickRangePoints(d.chart, qvRange);
     const rr = quickRangeReturn(chartPts);
