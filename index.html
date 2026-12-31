@@ -160,8 +160,8 @@
     overflow: hidden;
     border: 1px solid var(--line);
     background: var(--panel);
-    border-radius: 8px;
-    margin-bottom: 26px;
+    border-radius: 10px;
+    margin-bottom: 18px;
   }
   .ticker{
     display:flex;
@@ -195,9 +195,10 @@
   .down-us{ color: var(--us-down); }
 
   /* ---------- macro calendar (다음 7일) ---------- */
+  /* 다른 창(.panel·.wpanel)과 같은 테두리·모서리·안쪽 여백·창 사이 간격(18px). 폰 여백은 맨 아래 480px 규칙에서 같이 줄어듦 */
   .macro-calendar{
     border: 1px solid var(--line); background: var(--panel);
-    border-radius: 8px; padding: 16px 20px; margin-bottom: 26px;
+    border-radius: 10px; padding: 22px; margin-bottom: 18px;
   }
   .macro-cal-head{ margin-bottom: 12px; }
   .macro-cal-head h2{ font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
@@ -245,7 +246,7 @@
   .macro-cal-item .previous{ font-family:'JetBrains Mono', monospace; color: var(--ink-faint); white-space:nowrap; }
   .macro-cal-item .name a{ color: inherit; text-decoration: none; }
   .macro-cal-item .name a:hover{ color: var(--gold); text-decoration: underline; }
-  .macro-cal-empty{ color: var(--ink-faint); font-size: 12.5px; }
+  .macro-cal-empty{ color: var(--ink-faint); font-size: 12.5px; padding: 4px 12px; }
   /* 좁은 화면에서는 date+name+value가 한 줄에 다 안 들어가면 name(flex:1, min-width:0)이
      거의 0폭까지 눌려서 한 글자씩 줄바꿈되던(예전 칩 레이아웃과 같은) 문제가 있어서,
      줄 안에서 필요하면 value가 다음 줄로 넘어가게 합니다. */
@@ -275,7 +276,6 @@
      대신 패딩·글자 크기를 좁혀 4개 모두 균등폭(flex:1)을 유지한 채 한 줄에
      들어가게 했습니다. min-height는 애플/구글 권장 최소 터치 영역(44px)에 맞춘 값.) */
   @media (max-width: 480px){
-    .cal-tab .tab-prefix{ display:none; }
     .cal-tabs{ gap: 4px; }
     .cal-tab{ padding: 7px 2px; font-size: 11.5px; gap: 3px; min-height: 44px; }
     .cal-tab .chev{ font-size: 8px; }
@@ -334,17 +334,18 @@
   .earn-row .eps .val.beat{ color: var(--us-up); }
   .earn-row .eps .val.miss{ color: var(--us-down); }
   .earn-row .eps .val.pending{ color: var(--ink-faint); font-weight:600; font-family:'Pretendard'; }
-  .earn-empty{ color: var(--ink-faint); font-size: 12.5px; }
+  .earn-empty{ color: var(--ink-faint); font-size: 12.5px; padding: 4px 12px; }
 
   /* 국내/해외 전환 — 실적 탭 안에서만 씁니다. 전환 줄(28px)만큼 리스트를 줄여서
      탭을 열었을 때 패널 전체 높이는 다른 탭과 같게 둡니다. */
   .earn-switch{ display:flex; gap:6px; margin-bottom:8px; }
   /* 국내·해외 두 탭은 같은 폭(대상 범위는 표 아래 설명란에 적음). */
   .earn-sw{
-    font: inherit; font-size:11.5px; font-weight:700; padding:3px 0; width:64px; text-align:center; border-radius:6px; cursor:pointer;
+    font: inherit; font-size:12px; font-weight:600; padding:0; width:72px; height:26px; text-align:center; border-radius:999px; cursor:pointer;
     border:1px solid var(--line-soft); background: transparent; color: var(--ink-faint);
   }
-  .earn-sw.active{ border-color: var(--gold); color: var(--gold); background: rgba(var(--gold-rgb),0.1); }
+  .earn-sw:hover{ border-color: var(--gold); color: var(--ink); }
+  .earn-sw.active{ border-color: var(--gold); color: var(--gold); background: rgba(var(--gold-rgb),0.15); }
   .earn-pane[hidden]{ display:none; }
   /* 발표 후 코멘트가 붙으면 행이 두 배쯤 높아져서 실적 탭만 리스트를 더 길게 둡니다. */
   .earn-pane .earn-list{ max-height: 240px; }
@@ -608,7 +609,7 @@
   /* ===== 종목 퀵뷰 탭 (?view=quick) ===== */
   .qv-search{ position:relative; width:min(360px, 100%); }
   .qv-search input{ width:100%; box-sizing:border-box; font: inherit; font-size:14px; color: var(--ink);
-    background: var(--panel-2); border:1px solid var(--line); border-radius:8px; padding:9px 12px; outline:none; }
+    background: var(--panel-2); border:1px solid var(--line); border-radius:8px; padding:0 12px; height:32px; font-size:13.5px; outline:none; }
   .qv-search input:focus{ border-color: var(--gold); }
   .qv-sugg{ position:absolute; left:0; right:0; top: calc(100% + 4px); z-index:30; list-style:none; margin:0; padding:4px;
     background: var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); max-height:300px; overflow-y:auto; }
@@ -641,7 +642,7 @@
   .qv-price .d{ font-family:'JetBrains Mono', monospace; font-size:13px; margin-top:2px; }
   .qv-price .asof{ font-size:11.5px; color: var(--ink-faint); margin-top:2px; }
   .qv-stats{ display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:10px; margin:14px 0; }
-  .qv-stat{ min-width:0; border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:10px 12px; }
+  .qv-stat{ min-width:0; border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:12px 14px; }
   .qv-stat .lbl{ font-size:11.5px; color: var(--ink-faint); }
   .qv-stat .val{ font-family:'JetBrains Mono', monospace; font-size:16px; font-weight:600; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .qv-stat .sub2{ font-size:11px; color: var(--ink-faint); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -743,11 +744,11 @@
 
   /* 국내 수급(외국인·기관). 표·상자는 업종 로테이션(.rot-*)과 같은 모양을 씁니다. */
   .flow-mkt-tabs{ display:flex; gap:6px; }
-  .flow-mkt-tabs .view-tab{ font-size:12.5px; padding:5px 12px; }
+  .flow-mkt-tabs .view-tab{ font-size:12.5px; padding:0 12px; height:32px; box-sizing:border-box; }
   /* 칸 폭은 minmax(0,1fr): 긴 종목명이 칸을 밀어 화면 밖으로 튀어나오지 않게(아이폰에서 넘치던 문제). */
   .flow-totals{ display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:10px; margin-bottom:14px; }
   .flow-total{ min-width:0; }
-  .flow-total{ border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:10px 12px; }
+  .flow-total{ border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:12px 14px; }
   .flow-total .lbl{ font-size:11.5px; color: var(--ink-faint); }
   .flow-total .val{ font-family:'JetBrains Mono', monospace; font-size:17px; font-weight:600; margin-top:3px; }
   .flow-grid{ display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:10px; margin-bottom:18px; }
@@ -795,7 +796,7 @@
   .wk-controls{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .wk-controls select, .wk-btn{
     font-family:inherit; font-size:12.5px; background: var(--panel-2); color: var(--ink);
-    border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer;
+    border:1px solid var(--line); border-radius:8px; padding:0 10px; height:32px; box-sizing:border-box; cursor:pointer;
   }
   .wk-controls select:hover, .wk-btn:hover{ border-color: var(--gold); }
   /* 지수 7개: PC는 한 줄 7칸(예전엔 6칸이라 필라델피아 반도체만 다음 줄에 혼자 남았음).
@@ -822,7 +823,7 @@
   @media (max-width: 640px){ .wk-two{ grid-template-columns: 1fr; } }
   .wk-list{ display:flex; flex-direction:column; gap:6px; }
   .wk-row{ display:flex; justify-content:space-between; gap:10px; background: var(--panel-2); border:1px solid var(--line-soft);
-    border-radius:7px; padding:7px 12px; font-size:12.5px; }
+    border-radius:8px; padding:7px 12px; font-size:12.5px; }
   .wk-row .r{ font-family:'JetBrains Mono', monospace; white-space:nowrap; }
   .wk-row .x{ color: var(--ink-faint); margin-left:6px; font-size:11.5px; }
   .wk-day{ border:1px solid var(--line-soft); border-radius:8px; padding:12px 14px; margin-bottom:10px; background: var(--panel-2); }
@@ -842,9 +843,6 @@
   .panel-head-right{ display:flex; align-items:center; gap:6px; }
   .panel-toggle{ display:none; }
   .cal-tab{ white-space:nowrap; }
-  /* 캘린더 탭: "이번 주 " 접두어는 탭 4개가 한 줄에 여유 있게 들어가는 폭에서만 보입니다
-     (예전엔 480px 이하에서만 숨겨서 481~600px에서 "이번 매크 주 로"처럼 글자가 깨졌음). */
-  @media (max-width: 640px){ .cal-tab .tab-prefix{ display:none; } }
   @media (max-width: 860px){
     .panel-toggle{
       display:inline-flex; align-items:center; height:24px; padding:0 10px; border-radius:999px;
@@ -895,7 +893,7 @@
     .heat-tile .pct{ flex-shrink:0; }
   }
   @media (max-width: 480px){
-    .panel, .wpanel{ padding:16px 14px; }
+    .panel, .wpanel, .macro-calendar{ padding:16px 14px; }
   }
 </style>
 </head>
@@ -967,8 +965,8 @@
     <div class="cal-tabs" role="tablist">
       <div class="cal-tab" data-cal-panel="news" role="tab" tabindex="0" aria-selected="false" onclick="selectCalTab('news')">뉴스 <span class="chev">▾</span></div>
       <div class="cal-tab" data-cal-panel="disclosures" role="tab" tabindex="0" aria-selected="false" onclick="selectCalTab('disclosures')">공시 <span class="chev">▾</span></div>
-      <div class="cal-tab" data-cal-panel="macro" role="tab" tabindex="0" aria-selected="false" onclick="selectCalTab('macro')"><span class="tab-prefix">이번 주 </span>매크로 <span class="chev">▾</span></div>
-      <div class="cal-tab" data-cal-panel="earnings" role="tab" tabindex="0" aria-selected="false" onclick="selectCalTab('earnings')"><span class="tab-prefix">이번 주 </span>실적 <span class="chev">▾</span></div>
+      <div class="cal-tab" data-cal-panel="macro" role="tab" tabindex="0" aria-selected="false" onclick="selectCalTab('macro')">매크로 <span class="chev">▾</span></div>
+      <div class="cal-tab" data-cal-panel="earnings" role="tab" tabindex="0" aria-selected="false" onclick="selectCalTab('earnings')">실적 <span class="chev">▾</span></div>
     </div>
 
     <div class="cal-panel" data-cal-panel="news" role="tabpanel">
@@ -2132,7 +2130,7 @@
     const lines = safe.split(/<br>/i).map(s => s.trim()).filter(Boolean);
     el.innerHTML = lines.length > 1
       ? `<ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul>`
-      : safe;
+      : `<p>${safe}</p>`; // 한 줄짜리(불러오는 중·오류)도 본문과 같은 글자 크기·색
   }
 
   function formatShortKoreanDate(iso){
