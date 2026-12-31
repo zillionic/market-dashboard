@@ -4,6 +4,7 @@
   ],
   "functions": {
     "api/cron-briefing.js": { "maxDuration": 60 },
-    "api/calendar.js": { "maxDuration": 60 }
+    "api/calendar.js": { "maxDuration": 60 },
+    "api/kr-sectors.js": { "maxDuration": 30 }
   }
 }

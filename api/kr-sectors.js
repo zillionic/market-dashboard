@@ -39,6 +39,7 @@ const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
 const { isCompositeOrSizeIndex, fetchSectorHistory, buildRotation, weekdaysBack, basDdToDate, LOOKBACK_WEEKDAYS } = require("../lib/krxSectors");
 const { isPreviewEnv, sampleSectorHistory } = require("../lib/previewFixture");
 const { fetchFlows } = require("../lib/krxFlows");
+const { getStockList, getQuickView } = require("../lib/quickView");
 
 const ENDPOINTS = {
   KOSPI: "https://data-dbg.krx.co.kr/svc/apis/idx/kospi_dd_trd",
@@ -172,9 +173,34 @@ async function handleFlows(req, res) {
   }
 }
 
+// 종목 퀵뷰 (?view=quick-list → 검색창용 전 종목 목록, ?view=quick&code=XXXXXX → 종목 한 장) — lib/quickView.js 참고.
+async function handleQuick(req, res) {
+  try {
+    if (req.query.view === "quick-list") {
+      const list = await getStockList();
+      res.setHeader("Cache-Control", "s-maxage=21600, stale-while-revalidate=86400");
+      res.status(200).json(list);
+      return;
+    }
+    const code = String(req.query.code || "").trim().toUpperCase();
+    if (!/^[0-9A-Z]{6}$/.test(code)) {
+      res.status(400).json({ error: "code는 6자리 종목코드여야 합니다." });
+      return;
+    }
+    const data = await getQuickView(code, { debug: req.query.debug === "1" });
+    // 장중 값이 섞이므로 5분만 캐시합니다. 일부가 빠졌으면 1분.
+    res.setHeader("Cache-Control", data.errors.length ? "s-maxage=60" : "s-maxage=300, stale-while-revalidate=300");
+    res.status(200).json(data);
+  } catch (err) {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(err.status || 500).json({ error: err.message || String(err) });
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.query.view === "rotation") return handleRotation(req, res);
   if (req.query.view === "flows") return handleFlows(req, res);
+  if (req.query.view === "quick" || req.query.view === "quick-list") return handleQuick(req, res);
 
   const AUTH_KEY = process.env.KRX_AUTH_KEY;
   if (!AUTH_KEY) {
