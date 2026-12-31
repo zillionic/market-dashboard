@@ -1269,29 +1269,45 @@
       return null;
     }
   }
-  // 오늘(KST) 날짜를 KRX basDd 형식("YYYYMMDD")으로.
-  function todayKstCompact(){
-    // 지난 기록을 볼 땐 "그 기록의 국내 마감일"을 오늘로 보고 계산합니다(전일 종가 판단용 —
-    // krPrevCloseFromComposite 참고). 그래야 그날 아침 화면과 같은 등락폭이 나옵니다.
-    if (ARCHIVE_ENTRY && ARCHIVE_ENTRY.krDate) return ARCHIVE_ENTRY.krDate.replace(/-/g, "");
-    return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" }).replace(/-/g, "");
-  }
-
   // Yahoo Finance가 코스닥(^KQ11) 전일 종가(chartPreviousClose)를 며칠 전 값으로
   // 잘못 주는 경우가 실제로 확인돼서(2026-08-19, 네이버 시세와 대조해 발견 —
   // 코스피는 두 소스의 역산 전일종가가 정확히 일치했는데 코스닥만 30포인트 넘게
   // 어긋났음), 전일 종가는 더 이상 Yahoo를 믿지 않고 거래소(KRX) API 응답에서
-  // 구해서 DATA.kr._prevClose에 저장해둡니다. applyKrIndices()가 이 값과 Yahoo의
+  // 구해서 씁니다(DATA.kr._krx). applyKrIndices()가 이 값과 Yahoo의
   // 실시간 현재가를 조합해서 변동폭·변동률을 직접 계산합니다.
   //   - KRX가 이미 오늘자 데이터를 발표했으면(basDd===오늘) composite.change로
   //     전일 종가를 거꾸로 풀어서 구함 (close - change)
   //   - 아직 오늘자가 안 나왔으면(장중) composite.close 자체가 이미 "가장 최근
   //     마감된 거래일"의 종가 = 우리가 원하는 전일 종가
-  function krPrevCloseFromComposite(json){
-    if (!json || !json.composite || !Number.isFinite(json.composite.close)) return null;
-    const c = json.composite;
-    if (json.basDd === todayKstCompact() && Number.isFinite(c.change)) return c.close - c.change;
-    return c.close;
+  //
+  // ⚠️ 2026-12-31 수정: 예전엔 "KRX 기준일이 오늘이냐"로 갈랐습니다. 그래서 KRX가 전날 장을
+  // 올린 뒤부터 다음 개장 전까지(매일 아침 8시대 이후, 주말·휴장일 내내) 전일 종가 자리에
+  // "Yahoo가 보여주는 그 장의 종가"가 들어가 지수 카드가 ▲0.00(+0.00%)으로 보였습니다.
+  // 이제 "Yahoo 현재가가 며칠 장 값인지(asOfDate)"를 기준으로, 그 날짜보다 앞선 가장 최근
+  // 거래일 종가를 KRX 응답과 지수 히스토리(크론이 매일 쌓는 종가) 중에서 고릅니다.
+  function krxCompositeSnapshot(json){
+    if (!json || !json.composite || !Number.isFinite(json.composite.close) || !/^\d{8}$/.test(json.basDd || "")) return null;
+    const b = json.basDd;
+    return { date: `${b.slice(0, 4)}-${b.slice(4, 6)}-${b.slice(6, 8)}`, close: json.composite.close, change: json.composite.change };
+  }
+  // asOfDate("YYYY-MM-DD"): Yahoo 현재가가 속한 장의 날짜. 못 구하면 null(→ Yahoo 자체 값 사용).
+  function resolveKrPrevClose(name, asOfDate, historyJson){
+    if (!asOfDate) return null;
+    const krx = DATA.kr._krx?.[name] || null;
+    // 1) KRX가 같은 장을 이미 올렸으면 그 장의 전일 대비로 거꾸로 풀면 정확합니다.
+    if (krx && krx.date === asOfDate && Number.isFinite(krx.change)) return krx.close - krx.change;
+    // 2) asOfDate보다 앞선 날짜의 종가 후보 중 가장 최근 것(같은 날짜면 KRX 우선).
+    const candidates = [];
+    if (krx && krx.date < asOfDate) candidates.push({ date: krx.date, close: krx.close, rank: 1 });
+    const histKey = name; // 히스토리 키도 "KOSPI"/"KOSDAQ"
+    const hist = historyJson && Array.isArray(historyJson[histKey]) ? historyJson[histKey] : [];
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const h = hist[i];
+      if (h && h.date < asOfDate && Number.isFinite(h.close) && h.close > 0) { candidates.push({ date: h.date, close: h.close, rank: 0 }); break; }
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => (a.date === b.date ? b.rank - a.rank : (a.date < b.date ? 1 : -1)));
+    return candidates[0].close;
   }
 
   function applyKrMarket(result){
@@ -1299,9 +1315,9 @@
     const { kospiJson, kosdaqJson } = result;
     const krBasDd = kospiJson.basDd;
 
-    DATA.kr._prevClose = DATA.kr._prevClose || {};
-    DATA.kr._prevClose.KOSPI = krPrevCloseFromComposite(kospiJson) ?? DATA.kr._prevClose.KOSPI ?? null;
-    DATA.kr._prevClose.KOSDAQ = krPrevCloseFromComposite(kosdaqJson) ?? DATA.kr._prevClose.KOSDAQ ?? null;
+    DATA.kr._krx = DATA.kr._krx || {};
+    DATA.kr._krx.KOSPI = krxCompositeSnapshot(kospiJson) || DATA.kr._krx.KOSPI || null;
+    DATA.kr._krx.KOSDAQ = krxCompositeSnapshot(kosdaqJson) || DATA.kr._krx.KOSDAQ || null;
 
     // 코스피/코스닥 지수 카드 + 상단 티커 갱신
     if (kospiJson.composite) {
@@ -1385,7 +1401,7 @@
   // ---- [국내 지수 값] Yahoo Finance (^KS11/^KQ11/KRW=X) — 장중엔 실시간, 마감 후엔 종가 ----
   // (업종 TOP5/BOTTOM5는 KRX API로 따로 받고, 이건 지수·환율 숫자만 담당. Yahoo 값이
   //  KRX보다 항상 늦게 적용되도록 applyKrMarket() 다음에 apply해서 KRX 위에 덮어씁니다.)
-  function applyKrIndices(json){
+  function applyKrIndices(json, historyJson){
     if(!json) return { krMarketState: null, krIndexAsOfDate: null };
     const krMarketState = json.marketState;
     const krIndexAsOfDate = json.asOfDate; // Yahoo 기준 "며칠자 마감인지" — 배지/기준일 표시에 이걸 씁니다 (KRX 발행 지연과 무관)
@@ -1400,7 +1416,7 @@
       // 다시 계산합니다(krPrevCloseFromComposite 주석 참고 — Yahoo의 전일 종가
       // 필드를 그대로 쓰면 코스닥에서 틀린 값이 나오는 게 확인됨). KRX 쪽 전일
       // 종가를 아직 못 구했으면(최초 로드 실패 등) Yahoo 자체 값으로 폴백합니다.
-      const krPrevClose = DATA.kr._prevClose?.[name];
+      const krPrevClose = resolveKrPrevClose(name, krIndexAsOfDate, historyJson);
       let change = r.change ?? 0, pct = r.pct;
       if (Number.isFinite(krPrevClose) && krPrevClose > 0) {
         change = r.close - krPrevClose;
@@ -1719,7 +1735,7 @@
     const { krBasDd } = applyKrMarket(krMarketResult);
     applyBreadth(breadthJson);
     const { usMarketState, usAsOfDate } = applyUsIndices(usIndicesJson);
-    const { krMarketState, krIndexAsOfDate } = applyKrIndices(krIndicesJson);
+    const { krMarketState, krIndexAsOfDate } = applyKrIndices(krIndicesJson, historyJson);
     applyExtraTickers(extraTickersJson);
     applyTreasuryYields(treasuryYieldsJson);
     updateMarketBadges(krBasDd, krMarketState, krIndexAsOfDate, usMarketState);
@@ -1822,7 +1838,7 @@
   function resetDataForArchive(){
     const blank = (rows) => rows.forEach((r) => { r.value = "—"; r.delta = ""; r.cls = ""; delete r.badge; });
     blank(DATA.ticker); blank(DATA.kr.indices); blank(DATA.us.indices);
-    DATA.kr._prevClose = {};
+    DATA.kr._krx = {};
     DATA.kr._sectorBasDd = undefined;
     DATA.kr.breadth = [];
     DATA.kr.sectorsTop = []; DATA.kr.sectorsBottom = [];
@@ -1846,7 +1862,7 @@
     if (!entry.krComplete) { DATA.kr.sectorsTop = []; DATA.kr.sectorsBottom = []; }
     applyBreadth(raw.breadth && raw.breadth.basDd === krBasDd ? raw.breadth : null);
     applyUsIndices(raw.usIndices);
-    applyKrIndices(raw.krIndices);
+    applyKrIndices(raw.krIndices, raw.history);
     applyExtraTickers(raw.extraTickers);
     applyTreasuryYields(raw.treasuryYields);
     // 크론이 아침에 만든 국내 업종 이유는 하루 전 업종 목록 기준이라 쓰지 않고,

@@ -27,7 +27,7 @@
 // 응답: { "전기전자": "이유...", "보험": "이유...", ... }
 // -----------------------------------------------------------------------------
 
-const { callClaude, stripJsonFence, MODEL_MAIN } = require("../lib/claude");
+const { callClaudeJsonArray, MODEL_MAIN } = require("../lib/claude");
 const { fetchPostOnDate } = require("../lib/telegramFreshPost");
 const { redisGet, redisSet } = require("../lib/upstash");
 
@@ -73,9 +73,8 @@ ${sectorList}
 아래 JSON 배열 형식으로만 출력하세요 (다른 설명, 마크다운 코드블록 금지):
 [{"name":"업종명","reason":"이유"}, ...]`;
 
-  const reply = await callClaude({ prompt, maxTokens: 1500, timeoutMs: 15000, model: MODEL_MAIN });
-  const cleaned = stripJsonFence(reply.text);
-  return JSON.parse(cleaned);
+  // 생각 끄기 + 잘린 JSON 살리기 + 예산 안 재시도(lib/claude.js callClaudeJsonArray, 2026-12-31 아침 크론 실패 대응과 같은 방식).
+  return callClaudeJsonArray({ prompt, maxTokens: 1500, budgetMs: 20000, label: "국내 업종 이유", model: MODEL_MAIN });
 }
 
 // 실제 대시보드는 코스피 TOP5+BOTTOM5(10개)만 보냅니다. 이보다 훨씬 큰 요청이나, 캐시에

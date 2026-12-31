@@ -50,7 +50,7 @@
 // 실패 처리되고(대부분 이미 try/catch로 감싸져 있어 기존 값 유지로 폴백) 나머지는
 // 계속 진행되게 합니다. (다른 api/*.js에도 동일 로직이 필요해 ../lib로 공유)
 const { fetchWithTimeout } = require("../lib/fetchWithTimeout");
-const { callClaude, stripJsonFence, MODEL_MAIN, MODEL_LIGHT } = require("../lib/claude");
+const { callClaude, callClaudeJsonArray, stripJsonFence, MODEL_MAIN, MODEL_LIGHT } = require("../lib/claude");
 const { redisGet, redisSet, redisCommand } = require("../lib/upstash");
 // 날짜별 아카이브(지난 시황 다시 보기) — 저장 구조·국내 업종 다음 날 채우기는 lib/archive.js 참고.
 const { captureLiveResponses, runArchiveStep } = require("../lib/archive");
@@ -76,7 +76,7 @@ const FUNCTION_MAX_DURATION_MS = 60000;
 // 늘렸습니다.
 const NOTION_DISCLOSURE_SUMMARY_TIMEOUT_MS = 18000;
 const NOTION_MARKET_SECTION_TIMEOUT_MS = 28000;
-const NOTION_STOCK_NEWS_TIMEOUT_MS = 18000;
+const NOTION_STOCK_NEWS_TIMEOUT_MS = 26000; // callClaudeJsonArray 예산(1차 약 16초 + 재시도)
 
 // ⚠️ 2026-08-19: 처음엔 이 값을 "셋 중 가장 긴 개별 타임아웃(28초) + notionInsertBlocks
 // (10초)"로 계산했는데(=40초), 실제로 24655ms 경과 시점에 이미 "위험하다"고 판단해서
@@ -698,7 +698,7 @@ async function fetchKrSectors() {
 // 한 줄로, 없어서 업종 특성으로 추정한 경우엔 지금까지처럼 짧게 — 근거의 양에 따라
 // 길이를 다르게 하도록 프롬프트에 명시합니다(원래는 항상 15~25자로 고정해서, 원문에
 // 좋은 근거가 있어도 다 못 쓰고 잘려나간다는 피드백을 받았습니다).
-async function generateSectorReasons(sources, sectors, marketLabel) {
+async function generateSectorReasons(sources, sectors, marketLabel, budgetMs = SECTOR_REASONS_BUDGET_MS) {
   if (sectors.length === 0) return [];
 
   const sectorList = sectors.map((s) => `- ${s.name} (${s.pct > 0 ? "+" : ""}${s.pct}%)`).join("\n");
@@ -721,11 +721,13 @@ ${sectorList}
   // 고정 대비), 업종 10개(top5+bottom5) 전부 그런 경우까지 감안해 여유를 800→1400으로
   // 올렸습니다. 타임아웃 15초는 summarize()와 같은 이유(임계 경로, 프롬프트도 업종 10개
   // 이름·등락률 정도라 작음)입니다.
-  const reply = await callClaude({ prompt, maxTokens: 1400, timeoutMs: 15000, label: "업종 이유", model: MODEL_MAIN });
-
-  const cleaned = stripJsonFence(reply.text);
-  return JSON.parse(cleaned);
+  // 2026-12-31: 생각이 켜진 채로 15초를 넘겨 해외 업종 이유가 전날 값으로 남았습니다.
+  // 이제 생각을 끄고(짧은 형식 출력), 잘린 JSON은 닫힌 원소만 살리고, 예산 안에서 한 번 더 시도합니다.
+  return callClaudeJsonArray({ prompt, maxTokens: 1400, budgetMs, label: "업종 이유", model: MODEL_MAIN });
 }
+// 해외 업종 이유 단계 시간 예산(1차 60% + 남은 시간 재시도). 시황 요약(15초)과 업종 지수 조회가
+// 끝난 뒤에 이어지는 단계라, 합쳐도 60초 함수 한도 안에 넉넉히 들어오게 잡았습니다.
+const SECTOR_REASONS_BUDGET_MS = 20000;
 
 // S&P 500 공식 GICS 섹터 지수를 Yahoo Finance에서 직접 가져옵니다 (ETF 아님, 지수 자체).
 // ⚠️ 이 심볼들(^SP500-XX)이 Yahoo에서 지금도 정상 작동하는지 직접 테스트는 못 해봤습니다.
@@ -1446,9 +1448,10 @@ ${formatSourcesBlock(usSources)}
 - 아래 JSON 배열 형식으로만 출력 (다른 설명, 마크다운 코드블록 금지):
 ["불릿 텍스트1", "불릿 텍스트2", ...]${missingMarketNote(krSources, usSources)}`;
 
-  const reply = await callClaude({ prompt, maxTokens: 1000, timeoutMs: NOTION_STOCK_NEWS_TIMEOUT_MS, label: "종목 이슈", model: MODEL_MAIN });
-  const cleaned = stripJsonFence(reply.text);
-  return JSON.parse(cleaned);
+  // 2026-12-31: 생각이 켜진 채 출력 한도 1000에 걸려 JSON이 잘렸고 노션 개별 종목 칸이 공시 한 줄만
+  // 남았습니다. 생각을 끄고 한도를 늘리고, 잘려도 닫힌 줄까지는 씁니다. 시장 섹션(28초)과 병렬이라
+  // 그보다 짧은 예산 안에서 재시도까지 끝냅니다.
+  return callClaudeJsonArray({ prompt, maxTokens: 2000, budgetMs: NOTION_STOCK_NEWS_TIMEOUT_MS, label: "종목 이슈", model: MODEL_MAIN });
 }
 
 function todayKSTCompact() {
@@ -2027,7 +2030,10 @@ module.exports = async function handler(req, res) {
         // 발표 끝난 행의 한 줄 코멘트. 실패해도 캘린더는 그대로 저장합니다(코멘트만 빠짐).
         try {
           const prevEvents = await redisGet("earnings:calendar").catch(() => null);
-          await addUsEarningsComments(events, { prevEvents, finnhubToken: FINNHUB_API_KEY, budgetMs: 20000 });
+          // 코멘트는 크론 시작 후 38초 안에 끝나게 예산을 줄입니다(캘린더 조회가 느린 날 노션 단계를 밀지 않게).
+          const budgetMs = Math.min(20000, mainStartedAt + 38000 - Date.now());
+          if (budgetMs >= 5000) await addUsEarningsComments(events, { prevEvents, finnhubToken: FINNHUB_API_KEY, budgetMs });
+          else console.warn(`해외 실적 코멘트 건너뜀: 남은 예산 ${budgetMs}ms`);
         } catch (err) {
           console.warn("해외 실적 코멘트 생성 실패, 코멘트 없이 저장합니다:", err);
         }
@@ -2128,7 +2134,13 @@ module.exports = async function handler(req, res) {
             usSectorsTop = top5.map(s => ({ ...s, reason: reasonMap[s.name] || "" }));
             usSectorsBottom = bottom5.map(s => ({ ...s, reason: reasonMap[s.name] || "" }));
           } catch (err) {
-            console.warn("해외 업종별 이유 생성 실패, 기존 값을 유지합니다:", err);
+            // 예전엔 이유가 실패하면 업종 표 전체(등락률 포함)를 전날 값으로 남겼습니다(2026-12-31).
+            // 등락률은 이미 새로 받았으니 새 숫자를 쓰고, 이유만 비워 안내 문구를 넣습니다.
+            console.warn("해외 업종별 이유 생성 실패, 등락률만 새 값으로 바꿉니다:", err);
+            const { top5, bottom5 } = sectorsOutcome.value;
+            const note = "사유 요약 생성 실패(등락률은 최신)";
+            usSectorsTop = top5.map(s => ({ ...s, reason: note }));
+            usSectorsBottom = bottom5.map(s => ({ ...s, reason: note }));
           }
         }
         const usFirms = usSources.map(s => s.firm).join("·");
