@@ -3143,7 +3143,8 @@
     <div class="trend-tooltip" id="qvChartTip"></div>`;
   }
   // 차트에 마우스를 올리거나(PC) 손가락으로 누르고 좌우로 훑으면(폰) 그날 날짜·종가를 보여줍니다.
-  // 오늘 시황의 20거래일 추이 차트와 같은 모양(세로선·점·작은 상자)입니다.
+  // 오늘 시황의 20거래일 추이 차트와 같은 모양(세로선·점·작은 상자)·형식(날짜 M.D + 숫자만, 단위 없음)입니다.
+  // 1Y·YTD에서 작년 날짜는 헷갈리지 않게 앞에 연도를 붙입니다.
   let QV_CHART = null;
   function bindQuickChartHover(){
     const wrap = document.querySelector("#qvBody .qv-chart-plot");
@@ -3178,7 +3179,7 @@
       const left = Math.max(half, Math.min(rect.width - half, px * sx));
       tip.style.left = `${left}px`;
       tip.style.top = `${py * sy - 10}px`;
-      tip.innerHTML = `<div class="d">${label(iso)}</div><div class="mono">${fmtPrice(v)}원</div>`;
+      tip.innerHTML = `<div class="d">${label(iso)}</div><div class="mono">${fmtPrice(v)}</div>`;
       tip.style.opacity = 1;
     };
     const hide = () => { cross.style.opacity = 0; dot.style.opacity = 0; tip.style.opacity = 0; };
