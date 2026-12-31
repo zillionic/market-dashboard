@@ -3110,7 +3110,10 @@
       `<line x1="${padL}" x2="${W - padR}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line-soft)" stroke-width="1"/>
        <text class="axis" x="${W - padR + 6}" y="${(y(v) + 3.5).toFixed(1)}">${fmtPrice(v)}</text>`).join("");
     const lastIdx = points.length - 1;
-    const dl = (i, anchor) => `<text class="axis" x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}">${shortMd(points[i][0])}</text>`;
+    // 마지막 점과 해가 다른 날짜는 앞에 연도(두 자리)를 붙입니다. 예: YTD 시작점 25.12/30
+    const lastYear = points[points.length - 1][0].slice(0, 4);
+    const dLabel = (iso) => iso.slice(0, 4) !== lastYear ? `${iso.slice(2, 4)}.${shortMd(iso)}` : shortMd(iso);
+    const dl = (i, anchor) => `<text class="axis" x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}">${dLabel(points[i][0])}</text>`;
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="주가 차트">
       ${ticks}
       <path d="${area}" fill="${color}" opacity="0.10"/>
