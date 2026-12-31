@@ -57,6 +57,8 @@
   }
   *{box-sizing:border-box; margin:0; padding:0;}
   html,body{background:var(--bg); color:var(--ink); min-height:100%;}
+  /* 탭마다 길이가 달라 스크롤바가 생겼다 사라지면 화면이 옆으로 7px쯤 밀렸음 → 스크롤바 자리를 늘 비워 둠 */
+  html{ scrollbar-gutter: stable; }
   body{
     font-family:'Pretendard', -apple-system, sans-serif;
     -webkit-font-smoothing:antialiased;
@@ -132,6 +134,7 @@
     margin-top:5px; font-family:'JetBrains Mono', monospace; letter-spacing:0.03em;
     white-space:nowrap;
   }
+  .badge:empty{ display:none; } /* 불러오기 전 빈 금색 알약이 보이지 않게 */
   .badge.snapshot{ background: rgba(var(--gold-rgb),0.15); color: var(--gold); border:1px solid rgba(var(--gold-rgb),0.35); }
   .badge.live{ background: rgba(var(--up-rgb),0.15); color: var(--us-up); border:1px solid rgba(var(--up-rgb),0.35); }
   /* LIVE인데 데이터 소스 일부/전부가 갱신 실패한 경우 — API 연동 모드(USE_LIVE_API)와
@@ -458,6 +461,11 @@
     transition: border-color 0.15s ease;
   }
   .heat-tile:hover{ border-color: var(--gold); }
+  /* 불러오는 동안 타일 자리를 미리 잡아 두는 빈 칸(다 불러오면 진짜 타일로 바뀌어 아래 내용이 밀리지 않음) */
+  .heat-tile.skel{ background: var(--panel-2); cursor:default; animation: skelPulse 1.4s ease-in-out infinite; }
+  .heat-tile.skel:hover{ border-color: var(--line-soft); }
+  @keyframes skelPulse{ 0%,100%{ opacity:.55; } 50%{ opacity:.9; } }
+  @media (prefers-reduced-motion: reduce){ .heat-tile.skel{ animation:none; } }
   .heat-tile .name{ font-size: 11px; font-weight:600; line-height:1.3; }
   .heat-tile .pct{ font-size: 12.5px; font-weight:800; }
 
@@ -2395,7 +2403,8 @@
   }
   function renderPeriodReturns(history, panel){
     const pr = computePeriodReturns(history);
-    if(!pr) return "";
+    // 불러오는 동안엔 1W·1M 줄 자리를 – 로 잡아 둬서, 값이 들어올 때 카드 높이가 바뀌지 않게
+    if(!pr) return initialLoadDone ? "" : `<div class="period mono"><span class="lbl">1W</span><span class="val">–</span><span class="lbl">1M</span><span class="val">–</span></div>`;
     return `
       <div class="period mono">
         <span class="lbl">1W</span>${fmtPeriodPct(pr.week, panel)}
@@ -2409,7 +2418,7 @@
       <div class="index-card ${selectedTrend[panel] === i.name ? 'active' : ''}" role="button" tabindex="0" aria-pressed="${selectedTrend[panel] === i.name}" onclick="selectTrendIndex('${panel}','${i.name}')">
         <div class="name">${i.name}</div>
         <div class="value mono">${i.value}</div>
-        <div class="delta mono ${i.cls}">${i.delta}</div>
+        <div class="delta mono ${i.cls}">${i.delta || "&nbsp;"}</div>
         ${renderPeriodReturns(history[i.name], panel)}
       </div>
     `).join("");
@@ -2442,7 +2451,7 @@
   function renderSectorSection(barsId, reasonsId, top5, bottom5, emptyText){
     const combined = [...top5, ...bottom5];
     if (combined.length === 0 && emptyText) {
-      document.getElementById(barsId).innerHTML = "";
+      document.getElementById(barsId).innerHTML = initialLoadDone ? "" : '<div class="heat-tile skel" aria-hidden="true"></div>'.repeat(10);
       document.getElementById(reasonsId).innerHTML = `<div class="sector-empty">${emptyText}</div>`;
       return;
     }
