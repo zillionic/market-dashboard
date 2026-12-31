@@ -2134,7 +2134,13 @@ module.exports = async function handler(req, res) {
             usSectorsTop = top5.map(s => ({ ...s, reason: reasonMap[s.name] || "" }));
             usSectorsBottom = bottom5.map(s => ({ ...s, reason: reasonMap[s.name] || "" }));
           } catch (err) {
-            console.warn("해외 업종별 이유 생성 실패, 기존 값을 유지합니다:", err);
+            // 예전엔 이유가 실패하면 업종 표 전체(등락률 포함)를 전날 값으로 남겼습니다(2026-12-31).
+            // 등락률은 이미 새로 받았으니 새 숫자를 쓰고, 이유만 비워 안내 문구를 넣습니다.
+            console.warn("해외 업종별 이유 생성 실패, 등락률만 새 값으로 바꿉니다:", err);
+            const { top5, bottom5 } = sectorsOutcome.value;
+            const note = "사유 요약 생성 실패(등락률은 최신)";
+            usSectorsTop = top5.map(s => ({ ...s, reason: note }));
+            usSectorsBottom = bottom5.map(s => ({ ...s, reason: note }));
           }
         }
         const usFirms = usSources.map(s => s.firm).join("·");
