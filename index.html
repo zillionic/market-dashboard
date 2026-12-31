@@ -846,10 +846,15 @@
   .panel-head-right{ display:flex; align-items:center; gap:6px; }
   .panel-toggle{ display:none; }
   .cal-tab{ white-space:nowrap; }
+  /* 제목줄 오른쪽 칩(마감 배지·접기 버튼)은 같은 높이·같은 줄. 국내 배지(margin-bottom 2px)와 같은 높이에 둡니다. */
+  .panel-head .badge{ display:inline-flex; align-items:center; height:22px; padding:0 8px; box-sizing:border-box; }
+  .panel-head-right{ margin-bottom:2px; }
+  .panel-head-right .badge{ margin:0; }
   @media (max-width: 860px){
+    /* 폰에서 미국 창 접기/펼치기: 옆 마감 배지와 같은 크기·글꼴의 알약 */
     .panel-toggle{
-      display:inline-flex; align-items:center; height:24px; padding:0 10px; border-radius:999px;
-      font-size:12px; font-weight:600; cursor:pointer;
+      display:inline-flex; align-items:center; gap:3px; height:22px; padding:0 9px; box-sizing:border-box; border-radius:999px;
+      font-family:'JetBrains Mono', 'Pretendard', monospace; font-size:10.5px; font-weight:600; letter-spacing:0.03em; cursor:pointer;
       background: var(--panel-2); color: var(--ink-dim); border:1px solid var(--line);
     }
     .panel-toggle:hover{ border-color: var(--gold); color: var(--ink); }
@@ -872,7 +877,7 @@
     .meta-line{ justify-content:flex-start; }
     .masthead .badge, .live-warn{ margin-top:0; }
     .archive-note:empty{ display:none; }
-    .index-card .period, .badge, .live-warn{ font-size:11px; }
+    .index-card .period, .badge, .live-warn, .panel-toggle{ font-size:11px; }
   }
   /* 폰: 지수 카드 3장을 한 줄에 끼우면 등락이 두 줄로 꺾이고 1W·1M 라벨이 값과 떨어져서,
      카드마다 한 줄짜리 행으로 세로로 쌓습니다. 왼쪽 = 이름 / 1W·1M, 오른쪽 = 값 / 등락. */
@@ -1068,9 +1073,9 @@
           <h2>S&amp;P 500 · NASDAQ · DOW</h2>
         </div>
         <div class="panel-head-right">
-          <span class="badge" id="usMarketBadge" style="margin-bottom:2px;"></span>
+          <span class="badge" id="usMarketBadge"></span>
           <!-- 좁은 화면(한 줄 배치)에서만 보입니다. 미국 쪽은 EG 대시보드에서 주로 보므로 폰에선 기본으로 접어둡니다. -->
-          <button type="button" class="panel-toggle" id="usToggle" onclick="toggleUsPanel()" aria-controls="usPanel" aria-expanded="false">펼치기</button>
+          <button type="button" class="panel-toggle" id="usToggle" onclick="toggleUsPanel()" aria-controls="usPanel" aria-expanded="false">펼치기 ▾</button>
         </div>
       </div>
 
@@ -3655,7 +3660,7 @@
   function applyUsPanelState(expanded){
     document.body.classList.toggle("us-collapsed", !expanded);
     const btn = document.getElementById("usToggle");
-    if (btn) { btn.textContent = expanded ? "접기" : "펼치기"; btn.setAttribute("aria-expanded", expanded ? "true" : "false"); }
+    if (btn) { btn.textContent = expanded ? "접기 ▴" : "펼치기 ▾"; btn.setAttribute("aria-expanded", expanded ? "true" : "false"); }
   }
   function toggleUsPanel(){
     const expanded = document.body.classList.contains("us-collapsed");
