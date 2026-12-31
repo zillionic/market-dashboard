@@ -447,10 +447,14 @@
   .sub{ font-size: 12px; letter-spacing: 0.06em; color: var(--ink-faint); text-transform: uppercase; margin-bottom: 10px; }
 
   /* 업종 TOP5/BOTTOM5을 막대 대신 색 격자(히트맵)로 — 등락 강도를 색 진하기로 바로 읽습니다. */
+  /* 윗줄 TOP5, 아랫줄 BOTTOM5로 고정(폭에 따라 칸 수가 바뀌면 상위·하위가 한 줄에 섞였음).
+     폰(600px 이하)에서는 왼쪽 열 TOP5, 오른쪽 열 BOTTOM5로 세로 배치 — 아래 미디어쿼리. */
   .heatmap{
-    display:grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+    display:grid; grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 6px; margin-bottom: 16px;
   }
+  .heat-tile.side-top{ grid-row: 1; }
+  .heat-tile.side-bottom{ grid-row: 2; }
   .heat-tile{
     border-radius: 8px; padding: 10px 10px; min-height: 58px;
     display:flex; flex-direction:column; justify-content:space-between;
@@ -824,19 +828,29 @@
     .archive-note:empty{ display:none; }
     .index-card .period, .badge, .live-warn{ font-size:11px; }
   }
+  /* 폰: 지수 카드 3장을 한 줄에 끼우면 등락이 두 줄로 꺾이고 1W·1M 라벨이 값과 떨어져서,
+     카드마다 한 줄짜리 행으로 세로로 쌓습니다. 왼쪽 = 이름 / 1W·1M, 오른쪽 = 값 / 등락. */
   @media (max-width: 600px){
-    .index-row{ gap:8px; flex-wrap:nowrap; }
-    .index-card{ min-width:0; flex:1 1 0; padding:10px 12px; }
-    .index-card .value{ font-size:18px; }
-    /* 등락 "▼81.54 (-1.56%)"가 카드 밖으로 삐져나오지 않게 두 줄 허용 */
-    .index-card .delta{ font-size:12px; white-space:normal; line-height:1.35; }
-    .index-card .period{ flex-wrap:wrap; gap:2px 6px; white-space:normal; }
+    .index-row{ flex-direction:column; flex-wrap:nowrap; gap:6px; }
+    .index-card{
+      min-width:0; padding:9px 12px;
+      display:grid; grid-template-columns: minmax(0,1fr) auto; column-gap:10px; row-gap:3px;
+      grid-template-areas: "name value" "period delta"; align-items:baseline;
+    }
+    .index-card .name{ grid-area:name; margin:0; font-size:12.5px; }
+    .index-card .value{ grid-area:value; font-size:17px; text-align:right; }
+    .index-card .delta{ grid-area:delta; margin:0; font-size:12px; text-align:right; white-space:nowrap; }
+    .index-card .period{ grid-area:period; margin:0; padding:0; border-top:none; gap:6px; white-space:nowrap; flex-wrap:nowrap; }
+    /* 업종 히트맵: 왼쪽 열 TOP5, 오른쪽 열 BOTTOM5. 타일은 이름 왼쪽·등락률 오른쪽 한 줄. */
+    .heatmap{ grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; }
+    .heat-tile.side-top{ grid-row:auto; grid-column:1; }
+    .heat-tile.side-bottom{ grid-row:auto; grid-column:2; }
+    .heat-tile{ flex-direction:row; align-items:center; gap:6px; min-height:38px; padding:8px 10px; }
+    .heat-tile .name{ min-width:0; }
+    .heat-tile .pct{ flex-shrink:0; }
   }
   @media (max-width: 480px){
     .panel, .wpanel{ padding:16px 14px; }
-    .index-card{ padding:10px; }
-    .index-card .value{ font-size:15px; }
-    .index-card .delta{ font-size:11.5px; }
   }
 </style>
 </head>
@@ -2426,13 +2440,13 @@
 
   // reasonsId를 같이 받아서, 각 타일이 자기 업종의 이유 행(id="{reasonsId}-row-{i}")을
   // 가리키는 data-target을 갖게 합니다 — 클릭하면 그 행으로 스크롤+반짝임(아래 initSectorHeatmapClicks).
-  function renderSectorHeatmap(elId, reasonsId, data){
+  function renderSectorHeatmap(elId, reasonsId, data, topCount = data.length){
     const maxAbs = Math.max(...data.map(d => Math.abs(d.pct)), 0.01);
     document.getElementById(elId).innerHTML = data.map((d, i) => {
       const isPos = d.pct >= 0;
       const c = heatTileColor(d.pct, maxAbs);
       return `
-      <div class="heat-tile" style="background:${c.bg};" data-target="${reasonsId}-row-${i}">
+      <div class="heat-tile ${i < topCount ? 'side-top' : 'side-bottom'}" style="background:${c.bg};" data-target="${reasonsId}-row-${i}">
         <span class="name" style="color:${c.text}">${escapeHtml(d.name)}</span>
         <span class="pct mono" style="color:${c.text}">${isPos ? '+' : ''}${d.pct.toFixed(2)}%</span>
       </div>`;
@@ -2446,7 +2460,7 @@
       document.getElementById(reasonsId).innerHTML = `<div class="sector-empty">${emptyText}</div>`;
       return;
     }
-    renderSectorHeatmap(barsId, reasonsId, combined);
+    renderSectorHeatmap(barsId, reasonsId, combined, top5.length);
     document.getElementById(reasonsId).innerHTML = combined.map((d, i) => {
       const isPos = d.pct >= 0;
       return `
