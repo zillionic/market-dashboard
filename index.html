@@ -504,6 +504,8 @@
   .view-tabs > .view-tab{ box-sizing:border-box; width:96px; height:32px; padding:0 8px;
     display:inline-flex; align-items:center; justify-content:center; white-space:nowrap; }
   @media (max-width: 480px){ .view-tabs > .view-tab{ width:80px; font-size:12.5px; } }
+  /* 탭이 4개라 아주 좁은 폰(400px 미만)에서는 조금 더 줄여 한 줄에 들어가게 합니다. */
+  @media (max-width: 400px){ .view-tabs > .view-tab{ width:72px; font-size:12px; padding:0 4px; } }
   /* 외부 대시보드 바로가기(AI DC·EG·막네). 탭 줄 오른쪽 끝, 칩은 모두 같은 크기로 고정.
      공간이 모자라면 칩 묶음만 다음 줄 오른쪽으로 내려가게 줄바꿈을 허용합니다. */
   .view-tabs{ align-items:center; flex-wrap:wrap; row-gap:8px; }
@@ -536,9 +538,82 @@
     .ext-link{ width:32px; padding:0; }
     .ext-link .ext-label{ display:none; }
   }
-  body.view-weekly .daily-only, body.view-flows .daily-only{ display:none !important; }
+  body.view-weekly .daily-only, body.view-flows .daily-only, body.view-quick .daily-only{ display:none !important; }
   body:not(.view-weekly) #weeklyView{ display:none; }
   body:not(.view-flows) #krFlowsPanel{ display:none; }
+  body:not(.view-quick) #quickView{ display:none; }
+
+
+  /* ===== 종목 퀵뷰 탭 (?view=quick) ===== */
+  .qv-search{ position:relative; width:min(360px, 100%); }
+  .qv-search input{ width:100%; box-sizing:border-box; font: inherit; font-size:14px; color: var(--ink);
+    background: var(--panel-2); border:1px solid var(--line); border-radius:8px; padding:9px 12px; outline:none; }
+  .qv-search input:focus{ border-color: var(--gold); }
+  .qv-sugg{ position:absolute; left:0; right:0; top: calc(100% + 4px); z-index:30; list-style:none; margin:0; padding:4px;
+    background: var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); max-height:300px; overflow-y:auto; }
+  .qv-sugg[hidden]{ display:none; }
+  .qv-sugg li{ display:flex; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:6px; cursor:pointer; font-size:13.5px; }
+  .qv-sugg li.on, .qv-sugg li:hover{ background: rgba(var(--gold-rgb),0.12); }
+  .qv-sugg .cd{ font-family:'JetBrains Mono', monospace; font-size:12px; color: var(--ink-faint); white-space:nowrap; }
+  .qv-recent{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .qv-recent:empty{ display:none; }
+  .qv-chip{ font: inherit; font-size:12px; cursor:pointer; color: var(--ink-dim); background: var(--panel-2);
+    border:1px solid var(--line-soft); border-radius:999px; padding:4px 10px; }
+  .qv-chip:hover{ border-color: var(--gold); color: var(--ink); }
+  .qv-card{ margin-top:14px; }
+  .qv-top{ display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; padding-bottom:14px; border-bottom:1px solid var(--line-soft); }
+  .qv-name{ font-size:20px; font-weight:700; letter-spacing:-0.01em; }
+  .qv-name .cd{ font-family:'JetBrains Mono', monospace; font-size:12.5px; font-weight:500; color: var(--ink-faint); margin-left:6px; }
+  .qv-mkt{ font-size:11px; font-weight:600; color: var(--gold); border:1px solid rgba(var(--gold-rgb),0.45); border-radius:5px; padding:1px 6px; margin-left:6px; vertical-align:middle; }
+  .qv-price{ text-align:right; }
+  .qv-price .v{ font-family:'JetBrains Mono', monospace; font-size:24px; font-weight:600; }
+  .qv-price .d{ font-family:'JetBrains Mono', monospace; font-size:13px; margin-top:2px; }
+  .qv-price .asof{ font-size:11.5px; color: var(--ink-faint); margin-top:2px; }
+  .qv-stats{ display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:10px; margin:14px 0; }
+  .qv-stat{ min-width:0; border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:10px 12px; }
+  .qv-stat .lbl{ font-size:11.5px; color: var(--ink-faint); }
+  .qv-stat .val{ font-family:'JetBrains Mono', monospace; font-size:16px; font-weight:600; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .qv-stat .sub2{ font-size:11px; color: var(--ink-faint); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .qv-chart{ border:1px solid var(--line-soft); border-radius:8px; padding:10px 12px 6px; margin-bottom:14px; }
+  .qv-chart-head{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
+  .qv-chart-head h3, .qv-box h3{ font-size:13.5px; font-weight:700; }
+  .qv-range{ display:flex; gap:4px; }
+  .qv-range button{ font: inherit; font-size:11.5px; cursor:pointer; color: var(--ink-dim); background:none; border:1px solid var(--line); border-radius:6px; padding:2px 8px; }
+  .qv-range button.on{ color: var(--gold); border-color: var(--gold); background: rgba(var(--gold-rgb),0.12); }
+  .qv-chart svg{ display:block; width:100%; height:180px; }
+  .qv-chart .axis{ font-size:10.5px; fill: var(--ink-faint); font-family:'JetBrains Mono', monospace; }
+  .qv-grid{ display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:10px; }
+  .qv-box{ min-width:0; border:1px solid var(--line-soft); background: var(--panel-2); border-radius:8px; padding:12px; }
+  .qv-box h3{ margin-bottom:8px; }
+  .qv-box .cap{ font-size:11px; color: var(--ink-faint); margin:-4px 0 8px; }
+  .qv-flow-table{ width:100%; border-collapse:collapse; font-size:12.5px; table-layout:fixed; }
+  .qv-flow-table th{ font-size:11px; font-weight:500; color: var(--ink-faint); text-align:right; padding:4px 2px; border-bottom:1px solid var(--line-soft); }
+  .qv-flow-table th:first-child, .qv-flow-table td:first-child{ text-align:left; width:22%; }
+  .qv-flow-table td{ font-family:'JetBrains Mono', monospace; text-align:right; padding:5px 2px; border-bottom:1px solid var(--line-soft); white-space:nowrap; font-variant-numeric: tabular-nums; }
+  .qv-flow-table tr.sum td{ font-weight:600; border-bottom:none; border-top:1px solid var(--line); }
+  .qv-events{ display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+  .qv-event{ font-size:12.5px; line-height:1.55; }
+  .qv-event .k{ font-size:11px; font-weight:600; color: var(--gold); margin-right:6px; }
+  .qv-event a{ color: var(--ink); text-decoration:none; border-bottom:1px dotted var(--ink-faint); }
+  .qv-disc{ list-style:none; margin:0; padding:0; max-height:300px; overflow-y:auto; scrollbar-width:none; }
+  .qv-disc::-webkit-scrollbar{ display:none; }
+  .qv-disc li{ display:flex; gap:8px; font-size:12.5px; padding:5px 0; border-bottom:1px solid var(--line-soft); }
+  .qv-disc li:last-child{ border-bottom:none; }
+  .qv-disc .dt{ font-family:'JetBrains Mono', monospace; font-size:11.5px; color: var(--ink-faint); white-space:nowrap; flex:none; width:40px; }
+  .qv-disc a{ color: var(--ink); text-decoration:none; min-width:0; overflow-wrap:anywhere; }
+  .qv-disc a:hover{ color: var(--gold); }
+  @media (max-width: 720px){ .qv-stats{ grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 640px){ .qv-grid{ grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 480px){
+    .qv-search{ width:100%; }
+    .qv-name{ font-size:18px; }
+    .qv-price{ text-align:left; width:100%; }
+    .qv-price .v{ font-size:21px; }
+    .qv-stats{ gap:6px; }
+    .qv-stat{ padding:8px 10px; }
+    .qv-stat .val{ font-size:14.5px; }
+    .qv-chart svg{ height:150px; }
+  }
 
   /* 넓은 패널(국내 업종 로테이션·주간 요약). .panel은 PC 폭에서 subgrid 규칙이 걸려 있어서 따로 둡니다. */
   .wpanel{
@@ -755,6 +830,7 @@
     <button type="button" class="view-tab" data-view="daily" onclick="setView('daily')">오늘 시황</button>
     <button type="button" class="view-tab" data-view="flows" onclick="setView('flows')">수급</button>
     <button type="button" class="view-tab" data-view="weekly" onclick="setView('weekly')">주간 요약</button>
+    <button type="button" class="view-tab" data-view="quick" onclick="setView('quick')">퀵뷰</button>
     <div class="ext-links">
       <a class="ext-link" href="https://tools.bepresearch.com/datacenter/" target="_blank" rel="noopener noreferrer"
          data-tip="AI 데이터센터 밸류체인" aria-label="AI 데이터센터 밸류체인 새 탭에서 열기">
@@ -958,6 +1034,25 @@
       </div>
     </div>
     <div id="wkBody"></div>
+  </section>
+
+  <!-- 종목 퀵뷰(?view=quick[&code=XXXXXX]): 종목명을 검색하면 한 장으로. 데이터는 /api/kr-sectors?view=quick-list, ?view=quick&code= -->
+  <section class="wpanel" id="quickView">
+    <div class="wpanel-head">
+      <div>
+        <span class="eyebrow">Stock Quick View</span>
+        <h2>종목 퀵뷰</h2>
+        <div class="basis" id="qvBasis">코스피·코스닥 전 종목 · 종목명이나 코드로 검색</div>
+      </div>
+      <div class="qv-search">
+        <input id="qvInput" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search"
+               placeholder="종목명 또는 코드 (예: 삼성전자, 005930)" aria-label="종목 검색"
+               oninput="qvOnInput()" onkeydown="qvOnKey(event)" onfocus="qvOnInput()" onblur="setTimeout(qvHideSugg, 150)">
+        <ul class="qv-sugg" id="qvSugg" role="listbox" hidden></ul>
+      </div>
+    </div>
+    <div class="qv-recent" id="qvRecent"></div>
+    <div id="qvBody"><div class="sector-empty">검색한 종목의 주가·시총·수급·최근 공시·IR 일정을 여기서 한 장으로 보여드려요.</div></div>
   </section>
 
   <footer>
@@ -2557,7 +2652,7 @@
     { key: "둔화", cls: "fade", rule: "1달은 강했지만 최근 1주 약해짐" },
     { key: "소외", cls: "lag", rule: "1주·1달 모두 코스피보다 약함" },
   ];
-  const VIEWS = ["daily", "flows", "weekly"]; // 탭 순서: 오늘 시황 | 수급 | 주간 요약
+  const VIEWS = ["daily", "flows", "weekly", "quick"]; // 탭 순서: 오늘 시황 | 수급 | 주간 요약 | 퀵뷰
   let CURRENT_VIEW = (() => { const v = new URLSearchParams(location.search).get("view"); return VIEWS.includes(v) ? v : "daily"; })();
   let WEEKLY_DATA = null;
   let weeklyLoadedFor = undefined;
@@ -2739,18 +2834,302 @@
     }
   }
 
+  /* ============================================================
+     4-d. 종목 퀵뷰
+     ------------------------------------------------------------
+     - 검색 목록: /api/kr-sectors?view=quick-list (코스피·코스닥 전 종목 [코드, 이름, 시장], CDN 6시간)
+     - 종목 한 장: /api/kr-sectors?view=quick&code=XXXXXX (lib/quickView.js, CDN 5분)
+       검색할 때만 그 종목을 불러옵니다(전 종목 일별 데이터는 쌓지 않음).
+     - ?view=quick&code=005930 으로 바로 열 수 있습니다. 최근 본 종목 6개는 이 브라우저에만 저장합니다.
+     - 나중에 붙일 자리: QUICK_EXTRA_SECTIONS에 (data) => HTML 함수를 넣으면 카드 맨 아래에 붙습니다.
+       예) 탐방노트 링크: 서버 응답 data.extras.notes를 채우고, 여기서 링크 목록으로 그리면 됩니다.
+     ============================================================ */
+  const QUICK_LIST_API = "/api/kr-sectors?view=quick-list";
+  const QUICK_API = "/api/kr-sectors?view=quick";
+  const QUICK_RECENT_KEY = "dash.quick.recent";
+  const QUICK_EXTRA_SECTIONS = []; // (data) => HTML 문자열. 빈 문자열이면 아무것도 붙지 않습니다.
+  let QUICK_LIST = null;        // [[code, name, market], ...]
+  let quickListPromise = null;
+  let QUICK_DATA = null;
+  let quickInited = false;
+  let qvSuggItems = [];
+  let qvSuggIdx = -1;
+  let qvRange = 63;             // 차트 기간(거래일): 63≈3개월, 126≈6개월, 0=1년 전체
+  let qvReqSeq = 0;
+
+  function loadQuickList(){
+    if (!quickListPromise) {
+      quickListPromise = fetch(QUICK_LIST_API).then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || `종목 목록 조회 실패 (${res.status})`);
+        QUICK_LIST = json.stocks || [];
+        return QUICK_LIST;
+      }).catch((err) => { quickListPromise = null; throw err; });
+    }
+    return quickListPromise;
+  }
+  function initQuickView(){
+    if (quickInited) return;
+    quickInited = true;
+    renderQuickRecent();
+    loadQuickList().catch((err) => {
+      document.getElementById("qvBasis").textContent = `종목 목록을 불러오지 못했어요: ${err.message || err}`;
+    });
+    const code = new URLSearchParams(location.search).get("code");
+    if (/^[0-9A-Za-z]{6}$/.test(code || "")) loadQuick(code.toUpperCase());
+  }
+
+  // 검색: 이름 앞부분 일치 > 코드 앞부분 일치 > 이름 중간 포함. 공백·대소문자 무시.
+  function quickSearch(q){
+    if (!QUICK_LIST) return [];
+    const k = q.replace(/\s+/g, "").toLowerCase();
+    if (!k) return [];
+    const scored = [];
+    for (const row of QUICK_LIST) {
+      const nm = row[1].replace(/\s+/g, "").toLowerCase();
+      let score = -1;
+      if (nm === k || row[0].toLowerCase() === k) score = 0;
+      else if (nm.startsWith(k)) score = 1;
+      else if (row[0].toLowerCase().startsWith(k)) score = 2;
+      else if (nm.includes(k)) score = 3;
+      if (score >= 0) scored.push([score, nm.length, row]);
+    }
+    scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    return scored.slice(0, 8).map((x) => x[2]);
+  }
+  function qvOnInput(){
+    const input = document.getElementById("qvInput");
+    const q = input.value.trim();
+    if (!QUICK_LIST) { loadQuickList().then(() => { if (document.activeElement === input) qvOnInput(); }).catch(() => {}); return; }
+    qvSuggItems = quickSearch(q);
+    qvSuggIdx = qvSuggItems.length ? 0 : -1;
+    renderQuickSugg();
+  }
+  function renderQuickSugg(){
+    const ul = document.getElementById("qvSugg");
+    if (!qvSuggItems.length) { ul.hidden = true; ul.innerHTML = ""; return; }
+    ul.innerHTML = qvSuggItems.map((r, i) => `
+      <li role="option" class="${i === qvSuggIdx ? "on" : ""}" onmousedown="event.preventDefault(); qvPick(${i})">
+        <span>${escapeHtml(r[1])}</span><span class="cd">${escapeHtml(r[0])} · ${r[2] === "KOSPI" ? "코스피" : "코스닥"}</span></li>`).join("");
+    ul.hidden = false;
+  }
+  function qvHideSugg(){ const ul = document.getElementById("qvSugg"); if (ul) ul.hidden = true; }
+  function qvOnKey(e){
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!qvSuggItems.length) return;
+      e.preventDefault();
+      qvSuggIdx = (qvSuggIdx + (e.key === "ArrowDown" ? 1 : -1) + qvSuggItems.length) % qvSuggItems.length;
+      renderQuickSugg();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (qvSuggIdx >= 0) qvPick(qvSuggIdx);
+      else {
+        const q = e.target.value.trim();
+        if (/^[0-9A-Za-z]{6}$/.test(q)) loadQuick(q.toUpperCase());
+      }
+    } else if (e.key === "Escape") { qvHideSugg(); }
+  }
+  function qvPick(i){
+    const r = qvSuggItems[i];
+    if (!r) return;
+    const input = document.getElementById("qvInput");
+    input.value = "";
+    input.blur();
+    qvSuggItems = []; qvHideSugg();
+    loadQuick(r[0]);
+  }
+
+  function getQuickRecent(){
+    try { return JSON.parse(localStorage.getItem(QUICK_RECENT_KEY) || "[]").filter((x) => Array.isArray(x) && x.length >= 2); } catch { return []; }
+  }
+  function pushQuickRecent(code, name){
+    const list = [[code, name], ...getQuickRecent().filter((x) => x[0] !== code)].slice(0, 6);
+    try { localStorage.setItem(QUICK_RECENT_KEY, JSON.stringify(list)); } catch { /* 무시 */ }
+    renderQuickRecent();
+  }
+  function renderQuickRecent(){
+    const el = document.getElementById("qvRecent");
+    if (!el) return;
+    const list = getQuickRecent();
+    el.innerHTML = list.length ? `<span class="muted-note" style="margin:0;align-self:center">최근</span>` + list.map(([c, n]) =>
+      `<button type="button" class="qv-chip" onclick="loadQuick('${escapeHtml(c)}')">${escapeHtml(n)}</button>`).join("") : "";
+  }
+
+  async function loadQuick(code){
+    const body = document.getElementById("qvBody");
+    const seq = ++qvReqSeq;
+    const known = QUICK_LIST && QUICK_LIST.find((r) => r[0] === code);
+    body.innerHTML = `<div class="sector-empty">${escapeHtml(known ? known[1] : code)} 불러오는 중…</div>`;
+    const params = new URLSearchParams(location.search);
+    params.set("view", "quick"); params.set("code", code);
+    history.replaceState(null, "", `?${params.toString()}`);
+    try {
+      const res = await fetch(`${QUICK_API}&code=${encodeURIComponent(code)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `퀵뷰 조회 실패 (${res.status})`);
+      if (seq !== qvReqSeq) return; // 그사이 다른 종목을 눌렀으면 버립니다.
+      QUICK_DATA = data;
+      pushQuickRecent(data.stock.code, data.stock.name);
+      renderQuick();
+    } catch (err) {
+      if (seq !== qvReqSeq) return;
+      body.innerHTML = `<div class="sector-empty">${escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  // 금액(원): 1조 이상은 "1조 2,345억원", 1억 이상은 억원, 그 아래는 만원.
+  function fmtWonBig(v){
+    if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+    const a = Math.abs(v);
+    if (a >= 1e12) {
+      const jo = Math.floor(a / 1e12), eok = Math.round((a % 1e12) / 1e8);
+      return `${jo.toLocaleString("ko-KR")}조${eok ? ` ${eok.toLocaleString("ko-KR")}억` : ""}원`;
+    }
+    if (a >= 1e8) return `${Math.round(a / 1e8).toLocaleString("ko-KR")}억원`;
+    return `${Math.round(a / 1e4).toLocaleString("ko-KR")}만원`;
+  }
+  // 순매수(원), 부호 포함. 소형주도 읽히게 100억 미만은 억원 소수 한 자리, 1억 미만은 만원.
+  function fmtFlow(v){
+    if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+    const sign = v > 0 ? "+" : v < 0 ? "−" : "";
+    const a = Math.abs(v);
+    if (a === 0) return "0";
+    if (a >= 1e10) return `${sign}${Math.round(a / 1e8).toLocaleString("ko-KR")}억`;
+    if (a >= 1e8) return `${sign}${(a / 1e8).toFixed(1)}억`;
+    return `${sign}${Math.round(a / 1e4).toLocaleString("ko-KR")}만`;
+  }
+  function fmtPrice(v){
+    if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+    return Math.round(v).toLocaleString("ko-KR");
+  }
+
+  function quickChartSvg(points){
+    if (!points || points.length < 2) return `<div class="sector-empty">차트 데이터가 없어요.</div>`;
+    const W = 600, H = 180, padL = 4, padR = 52, padT = 10, padB = 20;
+    const vals = points.map((p) => p[1]);
+    let min = Math.min(...vals), max = Math.max(...vals);
+    if (min === max) { min *= 0.99; max *= 1.01; }
+    const x = (i) => padL + (i / (points.length - 1)) * (W - padL - padR);
+    const y = (v) => padT + (1 - (v - min) / (max - min)) * (H - padT - padB);
+    const up = vals[vals.length - 1] >= vals[0];
+    const color = up ? "var(--kr-up)" : "var(--kr-down)";
+    const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+    const area = `${line}L${x(points.length - 1).toFixed(1)},${H - padB}L${x(0).toFixed(1)},${H - padB}Z`;
+    const ticks = [max, (max + min) / 2, min].map((v) =>
+      `<line x1="${padL}" x2="${W - padR}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line-soft)" stroke-width="1"/>
+       <text class="axis" x="${W - padR + 6}" y="${(y(v) + 3.5).toFixed(1)}">${fmtPrice(v)}</text>`).join("");
+    const lastIdx = points.length - 1;
+    const dl = (i, anchor) => `<text class="axis" x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}">${shortMd(points[i][0])}</text>`;
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="주가 차트">
+      ${ticks}
+      <path d="${area}" fill="${color}" opacity="0.10"/>
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <circle cx="${x(lastIdx).toFixed(1)}" cy="${y(vals[lastIdx]).toFixed(1)}" r="3" fill="${color}"/>
+      ${dl(0, "start")}${dl(Math.floor(lastIdx / 2), "middle")}${dl(lastIdx, "end")}
+    </svg>`;
+  }
+  function setQuickRange(n){ qvRange = n; renderQuick(); }
+
+  function renderQuick(){
+    const d = QUICK_DATA;
+    const body = document.getElementById("qvBody");
+    if (!d || !body) return;
+    const s = d.stock;
+    const p = d.price;
+    const priceHtml = p ? `
+      <div class="qv-price">
+        <div class="v">${fmtPrice(p.last)}<span style="font-size:13px;font-weight:500;color:var(--ink-faint)"> 원</span></div>
+        <div class="d ${signCls(p.chg)}">${p.chg === null ? "–" : `${p.chg > 0 ? "▲" : p.chg < 0 ? "▼" : ""}${fmtPrice(Math.abs(p.chg))} (${fmtPct(p.pct)})`}</div>
+        <div class="asof">${shortMd(p.asOf)} 기준 · ${escapeHtml(p.source || "")}</div>
+      </div>` : `<div class="qv-price"><div class="asof">주가를 불러오지 못했어요.</div></div>`;
+    const r = d.ret || {};
+    const stats = [
+      ["시가총액", fmtWonBig(d.mktcap), ""],
+      ["52주 고점 대비", d.high52 ? fmtPct(d.high52.off, 1) : "–", d.high52 ? `고점 ${fmtPrice(d.high52.v)} (${shortMd(d.high52.d)})` : "", d.high52 ? signCls(d.high52.off) : ""],
+      ["52주 저점 대비", d.low52 ? fmtPct(d.low52.off, 1) : "–", d.low52 ? `저점 ${fmtPrice(d.low52.v)} (${shortMd(d.low52.d)})` : "", d.low52 ? signCls(d.low52.off) : ""],
+      ["수익률 1개월 · 3개월", `<span class="${signCls(r.m1)}">${fmtPct(r.m1, 1)}</span> · <span class="${signCls(r.m3)}">${fmtPct(r.m3, 1)}</span>`, r.ytd !== null && r.ytd !== undefined ? `올해 ${fmtPct(r.ytd, 1)}` : ""],
+    ].map(([lbl, val, sub, cls]) => `<div class="qv-stat"><div class="lbl">${lbl}</div><div class="val ${cls || ""}">${val}</div>${sub ? `<div class="sub2">${escapeHtml(sub)}</div>` : ""}</div>`).join("");
+
+    const chartPts = qvRange ? (d.chart || []).slice(-qvRange) : (d.chart || []);
+    const rangeBtns = [[63, "3개월"], [126, "6개월"], [0, "1년"]].map(([n, l]) =>
+      `<button type="button" class="${qvRange === n ? "on" : ""}" onclick="setQuickRange(${n})">${l}</button>`).join("");
+
+    const f = d.flows;
+    let flowHtml;
+    if (f && f.days && f.days.length) {
+      const rows = f.days.map((x) => `<tr><td>${shortMd(x.d)}</td>
+        <td class="${signCls(x.foreign)}">${fmtFlow(x.foreign)}</td><td class="${signCls(x.inst)}">${fmtFlow(x.inst)}</td><td class="${signCls(x.indiv)}">${fmtFlow(x.indiv)}</td></tr>`).join("");
+      const sum = f.sum5 ? `<tr class="sum"><td>5일 합</td><td class="${signCls(f.sum5.foreign)}">${fmtFlow(f.sum5.foreign)}</td><td class="${signCls(f.sum5.inst)}">${fmtFlow(f.sum5.inst)}</td><td class="${signCls(f.sum5.indiv)}">${fmtFlow(f.sum5.indiv)}</td></tr>` : "";
+      flowHtml = `<table class="qv-flow-table"><thead><tr><th>날짜</th><th>외국인</th><th>기관</th><th>개인</th></tr></thead><tbody>${rows}${sum}</tbody></table>`;
+    } else {
+      flowHtml = `<div class="rot-empty">수급 자료를 불러오지 못했어요.</div>`;
+    }
+
+    const ev = d.events || {};
+    const evLines = [];
+    if (ev.ir) {
+      const when = ev.ir.date ? `${shortMd(ev.ir.date)}${ev.ir.time ? ` ${ev.ir.time}` : ""}` : "일시 확인 필요";
+      const tag = ev.ir.upcoming ? "IR 예정" : "최근 IR";
+      const what = ev.ir.purpose || (ev.ir.isEarnings ? "실적 발표" : "");
+      evLines.push(`<div class="qv-event"><span class="k">${tag}</span><a href="${safeHttpUrl(ev.ir.url)}" target="_blank" rel="noopener noreferrer">${when}</a>${what ? ` · ${escapeHtml(what)}` : ""} <span style="color:var(--ink-faint)">(공시 ${shortMd(ev.ir.filed)})</span></div>`);
+    }
+    if (ev.prelim) {
+      const parts = [];
+      const one = (lbl, v) => { if (v && Number.isFinite(v.cur)) parts.push(`${lbl} ${fmtWonBig(v.cur)}${v.yoy !== null && v.yoy !== undefined ? ` <span class="${signCls(v.yoy)}">(YoY ${fmtPct(v.yoy, 0)})</span>` : v.prevY !== null && v.prevY !== undefined && v.prevY <= 0 && v.cur > 0 ? ` (흑자 전환)` : ""}`); };
+      one(ev.prelim.revLabel || "매출", ev.prelim.revenue);
+      one("영업이익", ev.prelim.op);
+      evLines.push(`<div class="qv-event"><span class="k">잠정실적</span><a href="${safeHttpUrl(ev.prelim.url)}" target="_blank" rel="noopener noreferrer">${ev.prelim.period ? escapeHtml(ev.prelim.period) : shortMd(ev.prelim.filed)}</a> · ${parts.length ? parts.join(", ") : escapeHtml(ev.prelim.title)} <span style="color:var(--ink-faint)">(공시 ${shortMd(ev.prelim.filed)})</span></div>`);
+    }
+    if (!evLines.length && d.events) evLines.push(`<div class="qv-event" style="color:var(--ink-dim)">최근 120일 안에 IR 개최·잠정실적 공시가 없어요.</div>`);
+
+    let discHtml;
+    if (Array.isArray(d.disclosures)) {
+      discHtml = d.disclosures.length
+        ? `<ul class="qv-disc">${d.disclosures.map((x) => `<li><span class="dt">${shortMd(x.d)}</span><a href="${safeHttpUrl(x.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(x.title)}</a></li>`).join("")}</ul>`
+        : `<div class="rot-empty">최근 120일 공시가 없어요.</div>`;
+    } else {
+      discHtml = `<div class="rot-empty">공시를 불러오지 못했어요.</div>`;
+    }
+    const lastFlow = f && f.days && f.days[0] ? shortMd(f.days[0].d) : null;
+    const extras = QUICK_EXTRA_SECTIONS.map((fn) => { try { return fn(d) || ""; } catch { return ""; } }).join("");
+    const errs = (d.errors || []).length ? `<div class="muted-note">일부를 불러오지 못했어요: ${escapeHtml(d.errors.join(" / "))}</div>` : "";
+
+    body.innerHTML = `<div class="qv-card">
+      <div class="qv-top">
+        <div class="qv-name">${escapeHtml(s.name)}<span class="cd">${escapeHtml(s.code)}</span><span class="qv-mkt">${s.market === "KOSPI" ? "코스피" : "코스닥"}</span></div>
+        ${priceHtml}
+      </div>
+      <div class="qv-stats">${stats}</div>
+      <div class="qv-chart">
+        <div class="qv-chart-head"><h3>주가</h3><div class="qv-range">${rangeBtns}</div></div>
+        ${quickChartSvg(chartPts)}
+      </div>
+      <div class="qv-grid">
+        <div class="qv-box"><h3>수급 (순매수)</h3><div class="cap">최근 ${f && f.days ? f.days.length : 0}거래일${lastFlow ? ` · ${lastFlow} 장까지` : ""} · 거래대금 기준</div>${flowHtml}</div>
+        <div class="qv-box"><h3>IR · 실적 일정</h3><div class="qv-events">${evLines.join("")}</div>
+          <h3>최근 공시</h3>${discHtml}</div>
+      </div>
+      ${extras}
+      ${errs}
+      <div class="muted-note">${escapeHtml(d.sources || "")}. 검색할 때 그 종목만 불러오고 5분간 같은 값을 보여줍니다.</div>
+    </div>`;
+  }
+
   function setView(view){
     CURRENT_VIEW = VIEWS.includes(view) ? view : "daily";
     document.body.classList.toggle("view-weekly", CURRENT_VIEW === "weekly");
     document.body.classList.toggle("view-flows", CURRENT_VIEW === "flows");
+    document.body.classList.toggle("view-quick", CURRENT_VIEW === "quick");
     document.querySelectorAll(".view-tabs .view-tab").forEach(b => b.classList.toggle("active", b.dataset.view === CURRENT_VIEW));
     const params = new URLSearchParams(location.search);
     if (CURRENT_VIEW !== "daily") params.set("view", CURRENT_VIEW); else params.delete("view");
+    if (CURRENT_VIEW !== "quick") params.delete("code");
     const qs = params.toString();
     history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
     if (CURRENT_VIEW === "weekly" && weeklyLoadedFor === undefined) {
       loadWeekly(new URLSearchParams(location.search).get("week") || "");
     }
+    if (CURRENT_VIEW === "quick") initQuickView();
   }
 
   // 최근 8주 월요일 목록(이번 주 포함). 값이 ""이면 "가장 최근 장이 있는 주".
