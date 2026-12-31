@@ -855,6 +855,7 @@
     .panel-toggle:hover{ border-color: var(--gold); color: var(--ink); }
     /* 접힌 상태: 미국 패널은 제목·지수 카드·펼치기 줄만. 펼친 상태: 펼치기 줄 대신 맨 아래 접기 줄 */
     body.us-collapsed #usPanel > :not(.panel-head):not(.index-row):not(#usMoreBtn){ display:none; }
+    body.kr-collapsed #krPanel > :not(.panel-head):not(.index-row):not(#krMoreBtn){ display:none; }
     .us-more{
       display:flex; align-items:center; justify-content:center; gap:6px; width:100%; height:38px; margin:4px 0 0;
       font: inherit; font-size:12.5px; font-weight:600; cursor:pointer;
@@ -864,7 +865,9 @@
     .us-more:hover{ border-color: var(--gold); color: var(--ink); }
     body:not(.us-collapsed) #usMoreBtn{ display:none; }
     body.us-collapsed #usLessBtn{ display:none; }
-    #usLessBtn{ margin-top:14px; }
+    body:not(.kr-collapsed) #krMoreBtn{ display:none; }
+    body.kr-collapsed #krLessBtn{ display:none; }
+    #usLessBtn, #krLessBtn{ margin-top:14px; }
   }
   @media (max-width: 600px){
     body{ padding-top: 16px; }
@@ -1040,7 +1043,7 @@
 
   <main class="grid daily-only">
 
-    <section class="panel">
+    <section class="panel" id="krPanel">
       <div class="panel-head" style="display:flex; justify-content:space-between; align-items:flex-end;">
         <div>
           <span class="eyebrow">Korea</span>
@@ -1050,6 +1053,8 @@
       </div>
 
       <div class="index-row" id="kr-index-row"></div>
+      <!-- 폰(860px 이하)에서만 보이는 펼치기/접기 줄. 국내는 기본으로 펼쳐 둡니다. PC에선 숨김(subgrid 칸 맞춤에 안 낌) -->
+      <button type="button" class="us-more" id="krMoreBtn" onclick="toggleKrPanel()" aria-controls="krPanel" aria-expanded="true">국내 시황·업종 펼치기 <span class="chev">▾</span></button>
 
       <div class="sub" id="kr-trend-label">KOSPI 20거래일 추이</div>
       <div class="trend-chart" id="kr-trend"></div>
@@ -1068,6 +1073,7 @@
 
       <div class="sub" style="margin-top:16px;">업종별 시황</div>
       <div class="sectorlist" id="kr-sector-reasons"></div>
+      <button type="button" class="us-more us-less" id="krLessBtn" onclick="toggleKrPanel()" aria-controls="krPanel" aria-expanded="true">국내 시황·업종 접기 <span class="chev">▴</span></button>
     </section>
 
     <section class="panel" id="usPanel">
@@ -3661,29 +3667,40 @@
   }
 
 
-  /* ---------- 좁은 화면에서 미국 패널 접기/펼치기 (선택은 이 기기에 저장) ---------- */
-  const US_PANEL_STORAGE_KEY = "market-dashboard-us-panel";
-  function applyUsPanelState(expanded){
-    document.body.classList.toggle("us-collapsed", !expanded);
-    for (const id of ["usMoreBtn", "usLessBtn"]) {
+  /* ---------- 좁은 화면에서 국내·미국 패널 접기/펼치기 (선택은 이 기기에 저장) ---------- */
+  // 미국은 EG 대시보드에서 주로 보므로 기본 접힘, 국내는 주 화면이라 기본 펼침.
+  const PANEL_FOLD = {
+    us: { panelId:"usPanel", cls:"us-collapsed", key:"market-dashboard-us-panel", btns:["usMoreBtn","usLessBtn"], defaultOpen:false },
+    kr: { panelId:"krPanel", cls:"kr-collapsed", key:"market-dashboard-kr-panel", btns:["krMoreBtn","krLessBtn"], defaultOpen:true },
+  };
+  function applyPanelState(which, expanded){
+    const cfg = PANEL_FOLD[which];
+    document.body.classList.toggle(cfg.cls, !expanded);
+    for (const id of cfg.btns) {
       const btn = document.getElementById(id);
       if (btn) btn.setAttribute("aria-expanded", expanded ? "true" : "false");
     }
   }
-  function toggleUsPanel(){
-    const expanded = document.body.classList.contains("us-collapsed");
-    applyUsPanelState(expanded);
-    // 맨 아래 접기 줄로 접으면 화면이 빈 곳으로 튀지 않게 미국 창 제목으로 올려 줍니다.
+  function togglePanel(which){
+    const cfg = PANEL_FOLD[which];
+    const expanded = document.body.classList.contains(cfg.cls);
+    applyPanelState(which, expanded);
+    // 맨 아래 접기 줄로 접으면 화면이 빈 곳으로 튀지 않게 그 창 제목으로 올려 줍니다.
     if (!expanded) {
-      const panel = document.getElementById("usPanel");
+      const panel = document.getElementById(cfg.panelId);
       if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block:"start" });
     }
-    try { localStorage.setItem(US_PANEL_STORAGE_KEY, expanded ? "open" : "closed"); } catch(err) { /* 저장 실패는 무시 */ }
+    try { localStorage.setItem(cfg.key, expanded ? "open" : "closed"); } catch(err) { /* 저장 실패는 무시 */ }
   }
-  function restoreUsPanelState(){
-    let saved = null;
-    try { saved = localStorage.getItem(US_PANEL_STORAGE_KEY); } catch(err) { /* 무시 */ }
-    applyUsPanelState(saved === "open"); // 기본은 접힘(넓은 화면에선 CSS가 접기를 무시하고 항상 다 보여줌)
+  function toggleUsPanel(){ togglePanel("us"); }
+  function toggleKrPanel(){ togglePanel("kr"); }
+  function restorePanelStates(){
+    for (const which of Object.keys(PANEL_FOLD)) {
+      const cfg = PANEL_FOLD[which];
+      let saved = null;
+      try { saved = localStorage.getItem(cfg.key); } catch(err) { /* 무시 */ }
+      applyPanelState(which, saved ? saved === "open" : cfg.defaultOpen); // 넓은 화면에선 CSS가 접기를 무시하고 항상 다 보여줌
+    }
   }
   /* ============================================================
      5. 초기 실행
@@ -3692,7 +3709,7 @@
     let savedTheme = "dark";
     try { savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "dark"; } catch(err) { /* 프라이빗 브라우징 등으로 접근 실패해도 기본값(다크)으로 진행 */ }
     applyTheme(savedTheme);
-    restoreUsPanelState();
+    restorePanelStates();
     setView(CURRENT_VIEW); // 주간 요약으로 열었으면 오늘 화면을 먼저 숨기고 주간 데이터를 바로 부릅니다.
     restoreSelectedTrend();
     render(); // 데이터가 오기 전에도 칸마다 "불러오는 중…"을 먼저 보여줍니다(예전엔 1~2초간 "-"만 보였음).
