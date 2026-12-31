@@ -1797,6 +1797,13 @@
     const [, m, d] = iso.split("-");
     return `${Number(m)}/${Number(d)}`;
   }
+  // 시각 표기: "12/31 13:19 KST" (헤더 "13:27 KST 갱신"과 같은 꼴)
+  function kstStamp(ts){
+    const dt = new Date(ts);
+    if (isNaN(dt)) return "";
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(dt).map((x) => [x.type, x.value]));
+    return `${parts.month}/${parts.day} ${parts.hour}:${parts.minute} KST`;
+  }
   function archiveOptionLabel(e){
     const dow = ['일','월','화','수','목','금','토'][isoToLocalDate(e.date).getDay()];
     return `${shortMd(e.date)}(${dow}) 아침 · 국내 ${shortMd(e.krDate)} · 미국 ${shortMd(e.usDate)}`;
@@ -2205,12 +2212,22 @@
     });
     document.querySelectorAll(".earn-pane").forEach(p => { p.hidden = p.dataset.earnPane !== earnMarket; });
   }
-  // 금액(원) → "1.5조원" / "1,753억원"
-  function formatKrw(won){
-    if(!Number.isFinite(won)) return "-";
-    const a = Math.abs(won), sign = won < 0 ? "-" : "";
-    if(a >= 1e12) return `${sign}${(a/1e12).toLocaleString("ko-KR", { maximumFractionDigits: a >= 1e14 ? 0 : 1 })}조원`;
-    if(a >= 1e8) return `${sign}${Math.round(a/1e8).toLocaleString("ko-KR")}억원`;
+  // 금액(원) 표기 — 모든 탭이 이 규칙 하나를 씁니다.
+  //   1조 이상: 조원(10조 미만 소수 둘째 자리, 100조 미만 첫째 자리, 그 이상 정수) 예) 1.43조원, 1,029.5조원
+  //   1억 이상: 억원 정수 예) 2,446억원 / 1억 미만: 억원 소수 한 자리 또는 만원(opts.small="man")
+  //   부호는 ASCII "-"(등락률 표기와 같게), opts.plus면 양수에 "+".
+  function formatKrw(won, opts = {}){
+    if(!Number.isFinite(won)) return "–";
+    const a = Math.abs(won);
+    const sign = won < 0 ? "-" : (opts.plus && won > 0 ? "+" : "");
+    if(a >= 1e12){
+      const jo = a / 1e12;
+      const digits = jo >= 100 ? 1 : 2;
+      return `${sign}${jo.toLocaleString("ko-KR", { maximumFractionDigits: jo >= 1000 ? 1 : digits, minimumFractionDigits: 0 })}조원`;
+    }
+    if(a >= 1e10 || (!opts.fine && (a >= 1e8 || !opts.small))) return `${sign}${Math.round(a/1e8).toLocaleString("ko-KR")}억원`;
+    if(a >= 1e8) return `${sign}${(a/1e8).toFixed(1)}억원`;
+    if(opts.small === "man") return a === 0 ? "0원" : `${sign}${Math.round(a/1e4).toLocaleString("ko-KR")}만원`;
     return `${sign}${(a/1e8).toFixed(1)}억원`;
   }
   // 시총 칸은 해외(64px)와 같은 폭이라 조원 하나로: 10조원 이상은 정수, 그 아래는 소수 한 자리
@@ -2276,7 +2293,7 @@
       }).join("");
     }
     if(note && data){
-      const upd = data.updatedAt ? new Date(data.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+      const upd = data.updatedAt ? kstStamp(data.updatedAt) : "";
       note.textContent = `코스피200·코스닥150 종목 · DART IR 개최·잠정실적 공시 기준(컨센서스 없음, 사유는 공시에 적힌 경우만) · 행에 마우스를 올리면 매출·순이익·IR 시각${upd ? ` · ${upd} 갱신` : ""}${data.pendingDocs ? ` · 공시 ${data.pendingDocs}건 확인 중` : ""}`;
     }
   }
@@ -2888,8 +2905,8 @@
 
   function fmtEok(v){
     if (v === null || v === undefined || !Number.isFinite(v)) return "–";
-    const e = Math.round(v / 1e8);
-    return `${e > 0 ? "+" : e < 0 ? "−" : ""}${Math.abs(e).toLocaleString("ko-KR")}억원`;
+    if (Math.abs(v) < 5e7) return "0억원";
+    return formatKrw(v, { plus: true });
   }
   // 시황 코멘트(크론 문장) + 수급 한 줄
   function krBriefingText(){
@@ -3110,26 +3127,15 @@
     }
   }
 
-  // 금액(원): 1조 이상은 "1조 2,345억원", 1억 이상은 억원, 그 아래는 만원.
+  // 금액(원): 공통 규칙(formatKrw). 1억 미만은 만원.
   function fmtWonBig(v){
     if (v === null || v === undefined || !Number.isFinite(v)) return "–";
-    const a = Math.abs(v);
-    if (a >= 1e12) {
-      const jo = Math.floor(a / 1e12), eok = Math.round((a % 1e12) / 1e8);
-      return `${jo.toLocaleString("ko-KR")}조${eok ? ` ${eok.toLocaleString("ko-KR")}억` : ""}원`;
-    }
-    if (a >= 1e8) return `${Math.round(a / 1e8).toLocaleString("ko-KR")}억원`;
-    return `${Math.round(a / 1e4).toLocaleString("ko-KR")}만원`;
+    return formatKrw(v, { small: "man" });
   }
   // 순매수(원), 부호 포함. 소형주도 읽히게 100억 미만은 억원 소수 한 자리, 1억 미만은 만원.
   function fmtFlow(v){
     if (v === null || v === undefined || !Number.isFinite(v)) return "–";
-    const sign = v > 0 ? "+" : v < 0 ? "−" : "";
-    const a = Math.abs(v);
-    if (a === 0) return "0";
-    if (a >= 1e10) return `${sign}${Math.round(a / 1e8).toLocaleString("ko-KR")}억`;
-    if (a >= 1e8) return `${sign}${(a / 1e8).toFixed(1)}억`;
-    return `${sign}${Math.round(a / 1e4).toLocaleString("ko-KR")}만`;
+    return formatKrw(v, { plus: true, fine: true, small: "man" });
   }
   function fmtPrice(v){
     if (v === null || v === undefined || !Number.isFinite(v)) return "–";
@@ -3156,9 +3162,9 @@
       `<line x1="${padL}" x2="${W - padR}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line-soft)" stroke-width="1"/>
        <text class="axis" x="${W - padR + 6}" y="${(y(v) + 3.5).toFixed(1)}">${fmtPrice(v)}</text>`).join("");
     const lastIdx = points.length - 1;
-    // 마지막 점과 해가 다른 날짜는 앞에 연도(두 자리)를 붙입니다. 예: YTD 시작점 25.12/30
+    // 차트 날짜는 시황 차트·툴팁과 같은 M.D. 마지막 점과 해가 다르면 YYYY.M.D. 예: YTD 시작점 2025.12.30
     const lastYear = points[points.length - 1][0].slice(0, 4);
-    const dLabel = (iso) => iso.slice(0, 4) !== lastYear ? `${iso.slice(2, 4)}.${shortMd(iso)}` : shortMd(iso);
+    const dLabel = (iso) => { const [yy, m, d] = iso.split("-"); return `${yy !== lastYear ? `${yy}.` : ""}${Number(m)}.${Number(d)}`; };
     const dl = (i, anchor) => `<text class="axis" x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}">${dLabel(points[i][0])}</text>`;
     QV_CHART = { points, W, H, padT, padB, x, y, color, lastYear };
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="주가 차트">
@@ -3258,7 +3264,7 @@
       </div>` : `<div class="qv-price"><div class="asof">주가를 불러오지 못했어요.</div></div>`;
     const r = d.ret || {};
     // 52주 고점·저점이 작년 날짜면 연도를 붙입니다(12/30이 올해인지 작년인지 헷갈리지 않게).
-    const md = (iso) => iso && p && iso.slice(0, 4) !== String(p.asOf || "").slice(0, 4) ? `${iso.slice(0, 4)}.${shortMd(iso)}` : shortMd(iso);
+    const md = (iso) => iso && p && iso.slice(0, 4) !== String(p.asOf || "").slice(0, 4) ? `${iso.slice(0, 4)}.${shortMd(iso).replace("/", ".")}` : shortMd(iso);
     const stats = [
       ["시가총액", fmtWonBig(d.mktcap), ""],
       ["52주 고점 대비", d.high52 ? fmtPct(d.high52.off, 1) : "–", d.high52 ? `고점 ${fmtPrice(d.high52.v)} (${md(d.high52.d)})` : "", d.high52 ? signCls(d.high52.off) : ""],
