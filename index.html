@@ -331,7 +331,8 @@
   .earn-sw .sub{ font-weight:500; margin-left:4px; }
   .earn-sw.active{ border-color: var(--gold); color: var(--gold); background: rgba(var(--gold-rgb),0.1); }
   .earn-pane[hidden]{ display:none; }
-  .earn-pane .earn-list{ max-height: 150px; }
+  /* 발표 후 코멘트가 붙으면 행이 두 배쯤 높아져서 실적 탭만 리스트를 더 길게 둡니다. */
+  .earn-pane .earn-list{ max-height: 240px; }
   @media (max-width: 480px){
     .earn-sw .sub{ display:none; }
   }
