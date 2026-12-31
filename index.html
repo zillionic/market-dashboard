@@ -627,6 +627,14 @@
   .qv-name .cd{ font-family:'JetBrains Mono', monospace; font-size:12.5px; font-weight:500; color: var(--ink-faint); margin-left:6px; }
   .qv-mkt{ font-size:11px; font-weight:600; color: var(--gold); border:1px solid rgba(var(--gold-rgb),0.45); border-radius:5px; padding:1px 6px; margin-left:6px; vertical-align:middle; }
   .qv-price{ text-align:right; }
+  /* 기업개요: PC는 종목명과 현재가 사이 빈칸, 좁은 화면(720px 이하)은 그 아래 한 줄 전체. 3줄 넘으면 …, 누르면 펼침 */
+  .qv-ovw{ flex:1 1 280px; min-width:0; max-width:640px; align-self:center; font-size:12.5px; line-height:1.55; color: var(--ink-dim); }
+  .qv-ovw .t{ display:-webkit-box; -webkit-line-clamp:3; line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; cursor:pointer; }
+  .qv-ovw.open .t{ display:block; -webkit-line-clamp:unset; line-clamp:unset; }
+  .qv-ovw .src{ font-size:11px; color: var(--ink-faint); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .qv-ovw .src a{ color: inherit; text-decoration:none; }
+  .qv-ovw .src a:hover{ color: var(--gold); }
+  @media (max-width: 720px){ .qv-ovw{ order:3; flex-basis:100%; max-width:none; } }
   .qv-price .v{ font-family:'JetBrains Mono', monospace; font-size:24px; font-weight:600; }
   .qv-price .d{ font-family:'JetBrains Mono', monospace; font-size:13px; margin-top:2px; }
   .qv-price .asof{ font-size:11.5px; color: var(--ink-faint); margin-top:2px; }
@@ -3319,6 +3327,12 @@
         <div class="d ${signCls(p.chg)}">${p.chg === null ? "–" : `${p.chg > 0 ? "▲" : p.chg < 0 ? "▼" : ""}${fmtPrice(Math.abs(p.chg))} (${fmtPct(p.pct)})`}</div>
         <div class="asof">${shortMd(p.asOf)} 기준 · ${escapeHtml(p.source || "")}</div>
       </div>` : `<div class="qv-price"><div class="asof">주가를 불러오지 못했어요.</div></div>`;
+    // 기업개요: 최근 정기보고서 '사업의 개요' 앞 두세 문장(원문 그대로). 없으면 칸을 비웁니다.
+    const ov = d.overview;
+    const ovwHtml = ov && ov.text ? `<div class="qv-ovw">
+        <div class="t" title="눌러서 펼치기·접기" onclick="this.parentNode.classList.toggle('open')">${escapeHtml(ov.text)}</div>
+        ${ov.report ? `<div class="src"><a href="${safeHttpUrl(ov.report.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ov.report.title)} · 사업의 개요 ↗</a></div>` : ""}
+      </div>` : "";
     const chartPts = quickRangePoints(d.chart, qvRange);
     const rr = quickRangeReturn(chartPts);
     const rangeName = (QV_RANGES.find(([k]) => k === qvRange) || [, ""])[1];
@@ -3377,6 +3391,7 @@
     body.innerHTML = `<div class="qv-card">
       <div class="qv-top">
         <div class="qv-name">${escapeHtml(s.name)}<span class="cd">${escapeHtml(s.code)}</span><span class="qv-mkt">${s.market === "KOSPI" ? "코스피" : "코스닥"}</span></div>
+        ${ovwHtml}
         ${priceHtml}
       </div>
       <div class="qv-stats">${stats}</div>
