@@ -844,7 +844,7 @@
 
   /* ---------- 좁은 화면(폰) 정리 — 2026-12-30 ---------- */
   .panel-head-right{ display:flex; align-items:center; gap:6px; }
-  .panel-toggle{ display:none; }
+  .panel-toggle, .us-more{ display:none; }
   .cal-tab{ white-space:nowrap; }
   /* 제목줄 오른쪽 칩(마감 배지·접기 버튼)은 같은 높이·같은 줄. 국내 배지(margin-bottom 2px)와 같은 높이에 둡니다. */
   .panel-head-right{ margin-bottom:2px; }
@@ -862,6 +862,19 @@
     /* 접힌 상태: 미국 패널은 제목과 지수 카드만 */
     body.us-collapsed #usPanel > :not(.panel-head):not(.index-row){ display:none; }
     body.us-collapsed #usPanel .index-row{ margin-bottom:0; }
+    /* 미리보기 전용: ?opt=b 이면 안 B(카드 아래 펼치기 줄 / 맨 아래 접기 줄) */
+    body.opt-b .panel-toggle{ display:none; }
+    body.opt-b.us-collapsed #usPanel .index-row{ margin-bottom:14px; }
+    body.opt-b.us-collapsed #usPanel > #usMoreBtn{ display:flex; }
+    body.opt-b .us-more{
+      display:flex; align-items:center; justify-content:center; gap:6px; width:100%; height:38px; margin:4px 0 0;
+      font: inherit; font-size:12.5px; font-weight:600; cursor:pointer;
+      background: var(--panel-2); color: var(--ink-dim); border:1px solid var(--line-soft); border-radius:8px;
+    }
+    body.opt-b .us-more .chev{ font-size:9px; }
+    body.opt-b:not(.us-collapsed) #usMoreBtn{ display:none; }
+    body.opt-b.us-collapsed #usLessBtn{ display:none; }
+    body.opt-b #usLessBtn{ margin-top:14px; }
   }
   @media (max-width: 600px){
     body{ padding-top: 16px; }
@@ -1081,6 +1094,7 @@
       </div>
 
       <div class="index-row" id="us-index-row"></div>
+      <button type="button" class="us-more" id="usMoreBtn" onclick="toggleUsPanel()" aria-controls="usPanel" aria-expanded="false">미국 시황·업종 펼치기 <span class="chev">▾</span></button>
 
       <div class="sub" id="us-trend-label">S&amp;P 500 20거래일 추이</div>
       <div class="trend-chart" id="us-trend"></div>
@@ -1100,6 +1114,7 @@
 
       <div class="sub" style="margin-top:16px;">업종별 시황</div>
       <div class="sectorlist" id="us-sector-reasons"></div>
+      <button type="button" class="us-more us-less" id="usLessBtn" onclick="toggleUsPanel()" aria-controls="usPanel" aria-expanded="true">미국 시황·업종 접기 <span class="chev">▴</span></button>
     </section>
 
   </main>
@@ -3663,9 +3678,14 @@
     const btn = document.getElementById("usToggle");
     if (btn) { btn.textContent = expanded ? "접기 ▴" : "펼치기 ▾"; btn.setAttribute("aria-expanded", expanded ? "true" : "false"); }
   }
+  if (new URLSearchParams(location.search).get("opt") === "b") document.body.classList.add("opt-b"); // 미리보기 전용
   function toggleUsPanel(){
     const expanded = document.body.classList.contains("us-collapsed");
     applyUsPanelState(expanded);
+    if (!expanded) {
+      const panel = document.getElementById("usPanel");
+      if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block:"start" });
+    }
     try { localStorage.setItem(US_PANEL_STORAGE_KEY, expanded ? "open" : "closed"); } catch(err) { /* 저장 실패는 무시 */ }
   }
   function restoreUsPanelState(){
