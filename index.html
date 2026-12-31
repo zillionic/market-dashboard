@@ -617,7 +617,10 @@
   .qv-sugg li{ display:flex; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:6px; cursor:pointer; font-size:13.5px; }
   .qv-sugg li.on, .qv-sugg li:hover{ background: rgba(var(--gold-rgb),0.12); }
   .qv-sugg .cd{ font-family:'JetBrains Mono', monospace; font-size:12px; color: var(--ink-faint); white-space:nowrap; }
-  .qv-recent{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  /* 최근 검색: 항상 한 줄. 화면 폭에 들어가는 만큼만 최신순으로 보이고 나머지(오래된 것)는 숨김 — fitQuickRecent() */
+  .qv-recent{ display:flex; flex-wrap:nowrap; gap:6px; margin-top:10px; overflow:hidden; }
+  .qv-recent > *{ flex:none; }
+  .qv-recent .qv-chip{ max-width:60vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .qv-recent:empty{ display:none; }
   .qv-chip{ font: inherit; font-size:12px; cursor:pointer; color: var(--ink-dim); background: var(--panel-2);
     border:1px solid var(--line-soft); border-radius:999px; padding:4px 10px; }
@@ -3157,7 +3160,20 @@
     const list = getQuickRecent();
     el.innerHTML = list.length ? `<span class="muted-note" style="margin:0;align-self:center">최근</span>` + list.map(([c, n]) =>
       `<button type="button" class="qv-chip" onclick="loadQuick('${escapeHtml(c)}')">${escapeHtml(n)}</button>`).join("") : "";
+    fitQuickRecent();
   }
+  // 한 줄을 넘는 칩은 뒤(오래된 것)부터 숨깁니다. 최신 하나는 늘 남깁니다(너무 길면 … 처리).
+  // 탭이 숨겨져 폭이 0이면 건너뛰고, 퀵뷰를 열 때·창 크기가 바뀔 때 다시 맞춥니다.
+  function fitQuickRecent(){
+    const el = document.getElementById("qvRecent");
+    if (!el || !el.clientWidth) return;
+    const chips = [...el.querySelectorAll(".qv-chip")];
+    chips.forEach((b) => { b.style.display = ""; });
+    for (let i = chips.length - 1; i > 0 && el.scrollWidth > el.clientWidth + 1; i--) chips[i].style.display = "none";
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitQuickRecent); // 글꼴이 늦게 바뀌면 폭도 바뀜
+  let qvRecentTimer = null;
+  window.addEventListener("resize", () => { clearTimeout(qvRecentTimer); qvRecentTimer = setTimeout(fitQuickRecent, 120); });
 
   async function loadQuick(code){
     const body = document.getElementById("qvBody");
@@ -3439,7 +3455,7 @@
     if (CURRENT_VIEW === "weekly" && weeklyLoadedFor === undefined) {
       loadWeekly(new URLSearchParams(location.search).get("week") || "");
     }
-    if (CURRENT_VIEW === "quick") initQuickView();
+    if (CURRENT_VIEW === "quick") { initQuickView(); fitQuickRecent(); }
   }
 
   // 최근 8주 월요일 목록(이번 주 포함). 값이 ""이면 "가장 최근 장이 있는 주".
