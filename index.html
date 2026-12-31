@@ -2495,6 +2495,13 @@
     renderTrendChart(`${panel}-trend`, history, "--gold");
   }
 
+  // 퀵뷰 주가 차트와 같은 방식: 글자·점이 늘어나지 않게 실제 폭(px)으로 그리고(창 크기가 바뀌면 다시 그림),
+  // 툴팁은 날짜(마지막 점과 해가 다르면 연도 붙임) + 값·단위, 차트 양 끝에서 잘리지 않게 안쪽으로 당깁니다.
+  function trendUnit(elId){
+    const panel = elId.split("-")[0];
+    const name = (typeof selectedTrend !== "undefined" && selectedTrend[panel]) || "";
+    return name === "USD/KRW" ? "원" : "p";
+  }
   function renderTrendChart(elId, history, colorVar){
     const el = document.getElementById(elId);
     if(!el) return;
@@ -2506,14 +2513,16 @@
     }
 
     const values = history.map(h => h.close);
-    // "YYYY-MM-DD" -> "M.D" — 대시보드 다른 곳(formatShortKoreanDate 등)과 마찬가지로
-    // 월·일 앞자리 0은 붙이지 않습니다(일관성).
-    const dates = history.map(h => {
-      if (h.date.length !== 10) return h.date;
-      const [, m, d] = h.date.split("-");
+    // 축 글자는 "M.D" (월·일 앞자리 0 없음). 툴팁은 마지막 점과 해가 다르면 "YYYY.M.D".
+    const md = (iso) => {
+      if (!iso || iso.length !== 10) return iso;
+      const [, m, d] = iso.split("-");
       return `${Number(m)}.${Number(d)}`;
-    });
-    const W = 600, H = 88, padTop = 14, padBottom = 20, padX = 4;
+    };
+    const lastYear = String(history[history.length - 1].date || "").slice(0, 4);
+    const tipDate = (iso) => (iso && iso.length === 10 && iso.slice(0, 4) !== lastYear) ? `${iso.slice(0, 4)}.${md(iso)}` : md(iso);
+    const unit = trendUnit(elId);
+    const W = Math.max(240, Math.round(el.clientWidth || 600)), H = 88, padTop = 14, padBottom = 20, padX = 4;
     const plotH = H - padTop - padBottom;
     const n = values.length;
     const min = Math.min(...values), max = Math.max(...values);
@@ -2521,14 +2530,14 @@
     const x = i => padX + (i/(n-1)) * (W - padX*2);
     const y = v => padTop + (1 - (v-min)/range) * plotH;
 
-    const points = values.map((v,i) => [x(i), y(v)]);
+    const points = values.map((v,i) => [x(i).toFixed(1), y(v).toFixed(1)]);
     const linePath = "M" + points.map(p => p.join(",")).join(" L");
-    const areaPath = `${linePath} L${x(n-1)},${H-padBottom} L${x(0)},${H-padBottom} Z`;
+    const areaPath = `${linePath} L${x(n-1).toFixed(1)},${H-padBottom} L${x(0).toFixed(1)},${H-padBottom} Z`;
     const gradId = elId + "-grad";
     const lastX = x(n-1), lastY = y(values[n-1]);
 
     el.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <svg viewBox="0 0 ${W} ${H}">
         <defs>
           <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="var(${colorVar})" stop-opacity="0.22"/>
@@ -2536,15 +2545,16 @@
           </linearGradient>
         </defs>
         <path d="${areaPath}" fill="url(#${gradId})" stroke="none"></path>
-        <path d="${linePath}" fill="none" stroke="var(${colorVar})" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>
+        <path d="${linePath}" fill="none" stroke="var(${colorVar})" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
         <line class="trend-crosshair" x1="0" y1="${padTop}" x2="0" y2="${H-padBottom}"></line>
         <circle class="trend-dot" r="4" fill="var(${colorVar})" stroke="var(--panel)" stroke-width="2"></circle>
-        <circle cx="${lastX}" cy="${lastY}" r="4" fill="var(${colorVar})" stroke="var(--panel)" stroke-width="1.5"></circle>
-        <text class="trend-axislabel" x="${x(0)}" y="${H-4}" text-anchor="start">${dates[0]}</text>
-        <text class="trend-axislabel" x="${x(n-1)}" y="${H-4}" text-anchor="end">${dates[n-1]}</text>
+        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="3" fill="var(${colorVar})"></circle>
+        <text class="trend-axislabel" x="${x(0).toFixed(1)}" y="${H-4}" text-anchor="start">${md(history[0].date)}</text>
+        <text class="trend-axislabel" x="${x(n-1).toFixed(1)}" y="${H-4}" text-anchor="end">${md(history[n-1].date)}</text>
       </svg>
       <div class="trend-tooltip" id="${elId}-tip"></div>
     `;
+    el.dataset.drawnWidth = String(W);
 
     const svg = el.querySelector("svg");
     const crosshair = el.querySelector(".trend-crosshair");
@@ -2557,10 +2567,12 @@
       crosshair.style.opacity = 1;
       dot.setAttribute("cx", px); dot.setAttribute("cy", py);
       dot.style.opacity = 1;
+      tip.innerHTML = `<div class="d">${tipDate(history[i].date)}</div><div class="mono">${fmtNum(values[i])}${unit}</div>`;
       const rect = svg.getBoundingClientRect();
-      tip.style.left = `${(px / W) * rect.width}px`;
-      tip.style.top = `${(py / H) * rect.height - 10}px`;
-      tip.innerHTML = `<div class="d">${dates[i]}</div><div class="mono">${fmtNum(values[i])}</div>`;
+      const sx = rect.width / W, sy = rect.height / H;
+      const half = (tip.offsetWidth || 80) / 2;
+      tip.style.left = `${Math.max(half, Math.min(rect.width - half, px * sx))}px`;
+      tip.style.top = `${py * sy - 10}px`;
       tip.style.opacity = 1;
     }
     function hide(){ crosshair.style.opacity = 0; dot.style.opacity = 0; tip.style.opacity = 0; }
@@ -2586,6 +2598,21 @@
     svg.addEventListener("touchend", hide);
     svg.addEventListener("touchcancel", hide);
   }
+  // 창 폭이 바뀌면 20거래일 추이 차트를 새 폭으로 다시 그립니다(퀵뷰 차트와 같은 방식).
+  // 다른 탭에 있다가 돌아올 때(숨어 있는 동안엔 폭이 0)도 같은 방법으로 다시 그립니다.
+  function refreshTrendWidths(){
+    ["kr", "us"].forEach((panel) => {
+      const el = document.getElementById(`${panel}-trend`);
+      if (!el || !el.querySelector("svg") || !el.clientWidth) return;
+      if (Math.abs(el.clientWidth - Number(el.dataset.drawnWidth || 0)) < 2) return;
+      try { updateTrendChart(panel); } catch (err) { /* 데이터가 아직 없으면 무시 */ }
+    });
+  }
+  let trendResizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(trendResizeTimer);
+    trendResizeTimer = setTimeout(refreshTrendWidths, 150);
+  });
 
   function renderBreadthBars(elId, rows){
     document.getElementById(elId).innerHTML = rows.map(r => {
@@ -3313,6 +3340,7 @@
       loadWeekly(new URLSearchParams(location.search).get("week") || "");
     }
     if (CURRENT_VIEW === "quick") initQuickView();
+    if (CURRENT_VIEW === "daily") refreshTrendWidths();
   }
 
   // 최근 8주 월요일 목록(이번 주 포함). 값이 ""이면 "가장 최근 장이 있는 주".
