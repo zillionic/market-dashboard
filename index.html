@@ -1053,8 +1053,8 @@
       </div>
 
       <div class="index-row" id="kr-index-row"></div>
-      <!-- 폰(860px 이하)에서만 보이는 펼치기/접기 줄. 국내는 기본으로 펼쳐 둡니다. PC에선 숨김(subgrid 칸 맞춤에 안 낌) -->
-      <button type="button" class="us-more" id="krMoreBtn" onclick="toggleKrPanel()" aria-controls="krPanel" aria-expanded="true">국내 시황·업종 펼치기 <span class="chev">▾</span></button>
+      <!-- 폰(860px 이하)에서만 보이는 펼치기/접기 줄. 국내도 기본 접힘. PC에선 숨김(subgrid 칸 맞춤에 안 낌) -->
+      <button type="button" class="us-more" id="krMoreBtn" onclick="toggleKrPanel()" aria-controls="krPanel" aria-expanded="false">국내 시황·업종 펼치기 <span class="chev">▾</span></button>
 
       <div class="sub" id="kr-trend-label">KOSPI 20거래일 추이</div>
       <div class="trend-chart" id="kr-trend"></div>
@@ -3668,10 +3668,10 @@
 
 
   /* ---------- 좁은 화면에서 국내·미국 패널 접기/펼치기 (선택은 이 기기에 저장) ---------- */
-  // 미국은 EG 대시보드에서 주로 보므로 기본 접힘, 국내는 주 화면이라 기본 펼침.
+  // 폰에선 국내·미국 모두 기본 접힘(user 12/31). 넓은 화면에선 항상 다 보임.
   const PANEL_FOLD = {
     us: { panelId:"usPanel", cls:"us-collapsed", key:"market-dashboard-us-panel", btns:["usMoreBtn","usLessBtn"], defaultOpen:false },
-    kr: { panelId:"krPanel", cls:"kr-collapsed", key:"market-dashboard-kr-panel", btns:["krMoreBtn","krLessBtn"], defaultOpen:true },
+    kr: { panelId:"krPanel", cls:"kr-collapsed", key:"market-dashboard-kr-panel", btns:["krMoreBtn","krLessBtn"], defaultOpen:false },
   };
   function applyPanelState(which, expanded){
     const cfg = PANEL_FOLD[which];
