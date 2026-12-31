@@ -1,7 +1,27 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>narrow</title>
 <style>body{margin:0;background:#333;display:flex;gap:16px;padding:8px;align-items:flex-start}iframe{border:0;background:#000}p{color:#fff;font:12px sans-serif;margin:0 0 4px}</style></head>
-<body>
-<div><p>375</p><iframe id="a" width="375" height="880"></iframe></div>
-<div><p>430</p><iframe id="b" width="430" height="880"></iframe></div>
-<script>const q=location.search||"";document.getElementById('a').src='/'+q;document.getElementById('b').src='/'+q;</script>
-</body></html>
+<body><div id="box" style="display:flex;gap:16px"></div>
+<script>
+// 임시 확인용 페이지(main에 넣지 않음). 미리보기 환경엔 데이터 API가 없어서, 화면 배치 확인용 예시 숫자를 넣습니다.
+const P=new URLSearchParams(location.search);
+const widths=(P.get('w')||'375,430').split(',').map(Number);
+const view=P.get('view')?('?view='+P.get('view')):'';
+const H=Number(P.get('h')||880);
+const SAMPLE=`(function(){
+  const mk=(b)=>Array.from({length:20},(_,i)=>({date:'2026-12-'+String(i+1).padStart(2,'0'),close:b*(1+Math.sin(i/3)*0.02)}));
+  DATA.kr.history={KOSPI:mk(5200),KOSDAQ:mk(760),'USD/KRW':mk(1330)};
+  DATA.us.history={'S&P 500':mk(7350),NASDAQ:mk(24700),DOW:mk(50000)};
+  renderIndexRow('kr-index-row',DATA.kr.indices,'kr'); renderIndexRow('us-index-row',DATA.us.indices,'us');
+  const t=[['오락·문화',5.80],['제약',5.59],['운송·창고',2.34],['금속',1.85],['화학',1.49]].map(([name,pct])=>({name,pct,reason:'예시'}));
+  const b=[['전기전자',-2.31],['제조',-1.38],['전기·가스',-1.27],['건설',-1.20],['증권',-1.02]].map(([name,pct])=>({name,pct,reason:'예시'}));
+  const ut=[['에너지',1.26],['헬스케어',0.19],['필수소비재',0.03],['소재',0.03],['유틸리티',-0.06]].map(([name,pct])=>({name,pct,reason:'예시'}));
+  const ub=[['커뮤니케이션서비스',-1.16],['부동산',-0.78],['정보기술',-0.67],['산업재',-0.33],['금융',-0.09]].map(([name,pct])=>({name,pct,reason:'예시'}));
+  renderSectorSection('kr-sector-bars','kr-sector-reasons',t,b); renderSectorSection('us-sector-bars','us-sector-reasons',ut,ub);
+})()`;
+for(const w of widths){
+  const d=document.createElement('div'); d.innerHTML='<p>'+w+'</p>';
+  const f=document.createElement('iframe'); f.width=w; f.height=H; f.src='/'+view;
+  f.onload=()=>setTimeout(()=>{ if(P.get('sample')!=='0') try{ f.contentWindow.eval(SAMPLE);}catch(e){console.log(e)} }, 9000);
+  d.appendChild(f); document.getElementById('box').appendChild(d);
+}
+</script></body></html>
