@@ -3052,10 +3052,12 @@
         <div class="asof">${shortMd(p.asOf)} 기준 · ${escapeHtml(p.source || "")}</div>
       </div>` : `<div class="qv-price"><div class="asof">주가를 불러오지 못했어요.</div></div>`;
     const r = d.ret || {};
+    // 52주 고점·저점이 작년 날짜면 연도를 붙입니다(12/30이 올해인지 작년인지 헷갈리지 않게).
+    const md = (iso) => iso && p && iso.slice(0, 4) !== String(p.asOf || "").slice(0, 4) ? `${iso.slice(0, 4)}.${shortMd(iso)}` : shortMd(iso);
     const stats = [
       ["시가총액", fmtWonBig(d.mktcap), ""],
-      ["52주 고점 대비", d.high52 ? fmtPct(d.high52.off, 1) : "–", d.high52 ? `고점 ${fmtPrice(d.high52.v)} (${shortMd(d.high52.d)})` : "", d.high52 ? signCls(d.high52.off) : ""],
-      ["52주 저점 대비", d.low52 ? fmtPct(d.low52.off, 1) : "–", d.low52 ? `저점 ${fmtPrice(d.low52.v)} (${shortMd(d.low52.d)})` : "", d.low52 ? signCls(d.low52.off) : ""],
+      ["52주 고점 대비", d.high52 ? fmtPct(d.high52.off, 1) : "–", d.high52 ? `고점 ${fmtPrice(d.high52.v)} (${md(d.high52.d)})` : "", d.high52 ? signCls(d.high52.off) : ""],
+      ["52주 저점 대비", d.low52 ? fmtPct(d.low52.off, 1) : "–", d.low52 ? `저점 ${fmtPrice(d.low52.v)} (${md(d.low52.d)})` : "", d.low52 ? signCls(d.low52.off) : ""],
       ["수익률 1개월 · 3개월", `<span class="${signCls(r.m1)}">${fmtPct(r.m1, 1)}</span> · <span class="${signCls(r.m3)}">${fmtPct(r.m3, 1)}</span>`, r.ytd !== null && r.ytd !== undefined ? `올해 ${fmtPct(r.ytd, 1)}` : ""],
     ].map(([lbl, val, sub, cls]) => `<div class="qv-stat"><div class="lbl">${lbl}</div><div class="val ${cls || ""}">${val}</div>${sub ? `<div class="sub2">${escapeHtml(sub)}</div>` : ""}</div>`).join("");
 
