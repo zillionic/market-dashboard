@@ -2125,13 +2125,7 @@
   function krEarningsCommentHtml(r){
     if(!r || !r.op) return "";
     const op = r.op;
-    const TURN = { "흑자전환": ["흑자전환", "up"], "적자전환": ["적자전환", "down"], "적자지속": ["적자지속", "down"] };
-    // 배지: 영업이익 증감 방향(전년 같은 분기 기준, 없으면 전분기)
-    let badge;
-    if(op.turn) badge = TURN[op.turn];
-    else if(Number.isFinite(op.yoy)) badge = [op.yoy >= 0 ? "증가" : "감소", op.yoy >= 0 ? "up" : "down"];
-    else if(op.qoqTurn) badge = TURN[op.qoqTurn];
-    else if(Number.isFinite(op.qoq)) badge = [op.qoq >= 0 ? "증가" : "감소", op.qoq >= 0 ? "up" : "down"];
+    // 증감 방향은 오른쪽 영업이익 칸에 이미 보여서 국내 코멘트엔 배지를 달지 않습니다.
     const chg = (pct, turn) => turn ? `<span class="${turn === "흑자전환" ? "up" : "down"}">${turn === "흑자전환" ? "흑전" : turn === "적자전환" ? "적전" : "적지"}</span>` : (Number.isFinite(pct) ? pctSpan(pct) : null);
     const parts = [];
     const q = chg(op.qoq, op.qoqTurn), y = chg(op.yoy, op.turn);
@@ -2146,8 +2140,7 @@
       parts.push(`<span class="why">${escapeHtml(r.reason.text)}</span> ${src}`);
     }
     if(!parts.length) return "";
-    const b = badge ? `<span class="badge ${badge[1]}">${badge[0]}</span>` : "";
-    return `<div class="earn-cmt">${b}<span class="txt">${parts.join(" · ")}</span></div>`;
+    return `<div class="earn-cmt"><span class="txt">${parts.join(" · ")}</span></div>`;
   }
 
   // ---- [국내 실적 캘린더] 코스피200·코스닥150 — DART IR 개최 공시(발표일)와 잠정실적 공시(결과) ----
